@@ -181,5 +181,13 @@ export interface RenderingPort {
    * an image that is not among them is counted as unreadable.
    */
   readReport(bytes: ArrayBuffer, instances: readonly SeriesInstance[]): Promise<SrRead>;
+  /**
+   * Redraws every viewport whose element is a different size from the picture drawn into it, at the
+   * element's size now, and leaves the others alone. What a viewport shows stays as it was: slice,
+   * window, invert, zoom (as a multiple of the fit, so a picture that was fitted stays fitted),
+   * rotation, and flips. A viewport with no width or no height is skipped. Nothing happens for a
+   * port with no viewports.
+   */
+  resize(): void;
   destroy(): void;
 }

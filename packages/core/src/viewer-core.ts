@@ -68,6 +68,7 @@ import { assertCineFps, type CineApi, type CineController, cineRateOf, createCin
 import { clampZoom, desiredView, sameWindow, sameZoom, viewChanges } from './view';
 import { createThumbnails, type ThumbnailsApi } from './thumbnails';
 import { createUiRegistry, type PanelDefinition, type UiApi } from './ui';
+import { createResizeWatcher } from './viewport-resize';
 import {
   createMeasurementsRegistry,
   type MeasurementEvents,
@@ -123,7 +124,10 @@ export interface ViewerEvents extends MeasurementEvents, SegmentationEvents {
   };
   /** A layer was put on, or taken off: what is in force now. */
   'config:changed': { readonly config: ResolvedViewerConfig };
-  /** A failure that no call is waiting for, such as restoring `initialState` once an element is attached. */
+  /**
+   * A failure that no call is waiting for, such as restoring `initialState` once an element is
+   * attached, or redrawing a viewport after its element changed size (both are `attach`).
+   */
   error: {
     readonly error: Error;
     readonly context: 'attach' | 'cine' | 'keyboard' | 'measurement' | 'segmentation';
@@ -726,6 +730,24 @@ export function createViewerCore(
     queue = run.then(noop, noop);
     return run;
   }
+
+  /**
+   * Redraws the viewports at the size of their elements when an element changes size (a side panel
+   * collapses, the window resizes, a hidden tab is shown). It goes through the queue, so it runs
+   * after a render that is already in flight, and a render that comes later reads the size as it is.
+   */
+  const resizeWatcher = createResizeWatcher(() => {
+    enqueue(async () => {
+      // An engine that failed to start has no viewports, and `ready` has already said so.
+      const port = await portPromise.then(
+        (made) => made,
+        () => undefined,
+      );
+      port?.resize();
+    }).catch((error: unknown) => {
+      if (!destroyed) events.emit('error', { error: toError(error), context: 'attach' });
+    });
+  });
 
   function viewportState(id: string): ViewportStateV1 | undefined {
     return store.getState().viewports.find((viewport) => viewport.id === id);
@@ -1959,6 +1981,7 @@ export function createViewerCore(
       runtime.stopKeys?.();
       runtime.stopActive?.();
       runtime.element = element;
+      resizeWatcher.observe(viewportId, element);
       runtime.stopKeys = listenForKeys(runtime, element);
       runtime.stopActive = listenForActive(runtime, element);
       runtime.api ??= apiFor(runtime);
@@ -1971,6 +1994,7 @@ export function createViewerCore(
       const runtime = runtimes.get(viewportId);
       if (runtime === undefined) return;
       runtimes.delete(viewportId);
+      resizeWatcher.unobserve(viewportId);
       runtime.stopKeys?.();
       runtime.stopKeys = undefined;
       runtime.stopActive?.();
@@ -2031,6 +2055,7 @@ export function createViewerCore(
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
+      resizeWatcher.disconnect();
       for (const runtime of runtimes.values()) {
         runtime.stopKeys?.();
         runtime.stopActive?.();

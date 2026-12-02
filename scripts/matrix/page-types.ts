@@ -38,6 +38,7 @@ export interface ViewerHandle {
           readonly imageCount: number;
           readonly mpr: { requested: string; mode: string; reason?: string } | undefined;
           setWindow(center: number, width: number): Promise<void>;
+          setZoom(zoom: number): Promise<void>;
         }
       | undefined;
     readonly active: string;

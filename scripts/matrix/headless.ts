@@ -20,6 +20,12 @@ import {
 } from './segmentation.ts';
 import { scenarioMpr, scenarioMprFallback } from './mpr.ts';
 import {
+  scenarioResize,
+  scenarioResizeHidden,
+  scenarioResizeLayout,
+  scenarioResizeMpr,
+} from './resize.ts';
+import {
   scenarioMultiFrame,
   scenarioMultiFrameLifecycle,
   scenarioMultiFrameLocalFile,
@@ -1355,6 +1361,10 @@ export async function smokeHeadless(
     ['structured report', scenarioReport],
     ['mpr', scenarioMpr],
     ['mpr fallback', scenarioMprFallback],
+    ['resize', scenarioResize],
+    ['resize hidden', scenarioResizeHidden],
+    ['resize layout', scenarioResizeLayout],
+    ['resize mpr', scenarioResizeMpr],
     ['auth', scenarioAuth],
     ['retry', scenarioRetry],
     ['local files', scenarioLocalFiles],

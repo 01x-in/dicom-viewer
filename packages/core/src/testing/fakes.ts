@@ -489,6 +489,8 @@ export interface FakePort extends RenderingPort {
   destroyed: boolean;
   /** Every `renderVolume` call, as `coronal <first image id>`. */
   readonly volumeCalls: string[];
+  /** How many times the viewer asked the engine to redraw at the size of the viewports' elements. */
+  resizeCalls: number;
   /** Makes `renderVolume` throw `VolumeUnsupportedError`, as an engine without WebGL would. */
   volumeUnsupported: boolean;
   /** Holds every `renderStack` until `release()`, to test what happens while one is in flight. */
@@ -879,6 +881,11 @@ export function fakePort(): FakePort {
       };
       segmentationHandles.push(handle);
       return handle;
+    },
+    resizeCalls: 0,
+    resize(): void {
+      port.resizeCalls += 1;
+      log.push('resize');
     },
     destroy(): void {
       port.destroyed = true;

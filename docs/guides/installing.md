@@ -86,6 +86,7 @@ one version and a viewer from another is not supported.
 | What you see | Likely cause |
 |---|---|
 | A blank box | The parent has no height. The viewer fills its parent. Give it `height: 100vh` or a fixed height |
+| A picture that looks stretched after its box changed size | Update to 1.3.1 or later. Before it, the canvas kept the size it was first drawn at. From 1.3.1 the viewer follows the size of its box, so a host that detached and attached the viewports to work around it can stop |
 | `dv-error` event, or the error panel, with a CSP message in the console | The CSP blocks `blob:` workers: allow `worker-src blob:`, or use `url` mode. If it blocks WebAssembly, allow `'wasm-unsafe-eval'` in `script-src`: `url` mode compiles the same WASM and needs it too |
 | 404s for `decode.worker.js` or `.wasm` files in `url` mode | `baseUrl` does not match where the files are served, or `viewer-assets copy` was not run |
 | The viewer restarts on every render in React | `options` is created inside the component. Define it outside, or memoize it |
