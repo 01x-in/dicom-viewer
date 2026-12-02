@@ -35,6 +35,8 @@ function moved(point: Point3, direction: Point3, distance: number): Point3 {
 
 interface Redraw {
   readonly viewport: Types.IViewport;
+  /** The height its canvas is going to have, in device pixels: the canvas itself is changed later, when it is drawn. */
+  readonly height: number;
   /** What the viewport showed, or `undefined` when it had no size to show anything in. */
   readonly before:
     | {
@@ -46,12 +48,16 @@ interface Redraw {
 }
 
 /** Puts the view back on a viewport that was fitted again for its new size. */
-function restore(viewport: Types.IViewport, before: NonNullable<Redraw['before']>): void {
+function restore(
+  viewport: Types.IViewport,
+  before: NonNullable<Redraw['before']>,
+  height: number,
+): void {
   const { presentation, camera } = before;
   // Fitting again took the picture's centre to the middle of the canvas. A pan is a distance on the
   // screen, and the picture is now a different size on it, so the same part of the picture stays
   // under the same part of the canvas only if the pan changes by as much as the picture did.
-  const change = scaleOrOne(fitScale(viewport, viewport.canvas.height) / before.fit);
+  const change = scaleOrOne(fitScale(viewport, height) / before.fit);
   const { pan } = presentation;
   viewport.setViewPresentation({
     ...presentation,
@@ -113,6 +119,7 @@ export function resizeViewports(renderingEngine: RenderingEngine): void {
     }
     redrawn.push({
       viewport,
+      height,
       before:
         canvas.width > 0 && canvas.height > 0
           ? {
@@ -128,8 +135,17 @@ export function resizeViewports(renderingEngine: RenderingEngine): void {
   // Not immediate: the render below comes after the views are back, so nothing is drawn fitted.
   renderingEngine.resize(false, false);
   for (const { viewport, camera } of kept) viewport.setCamera(camera);
-  for (const { viewport, before } of redrawn) {
-    if (before !== undefined) restore(viewport, before);
+  for (const { viewport, height, before } of redrawn) {
+    // Cornerstone does nothing but note the new size when a render is already waiting for the next
+    // frame, and then the camera is still fitted to the old one. The fit follows the size it noted,
+    // so fitting here, as it does when it does resize, is right either way.
+    viewport.resetCamera({
+      resetPan: true,
+      resetZoom: true,
+      resetToCenter: true,
+      resetAspectRatio: true,
+    });
+    if (before !== undefined) restore(viewport, before, height);
   }
   renderingEngine.render();
 }
