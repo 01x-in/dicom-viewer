@@ -48,6 +48,8 @@ The tests run in Chromium. The examples also pass in WebKit, the engine of Safar
 
 Every setup needs two things: a data source (where the images come from) and a study UID (which study to open). Give the viewer a box with a height, because it fills its parent.
 
+The viewer follows the size of its box. Collapse a side panel, resize the window, go to full screen, drag a splitter, or show the viewer after it was in a hidden tab, and every viewport redraws at its new size, with the slice, window, zoom, rotation, and flips it had. A picture that was fitted stays fitted, and a pan keeps the same part of the picture under the same part of the viewport. You do not need to call anything, and if your app used to detach and attach the viewports when their box changed, you can take that out. This holds for a viewport you attach yourself with `viewer.viewports.attach(id, element)` as well. It redraws once per animation frame however many sizes arrive, and does nothing while the box has no width or height.
+
 **Plain HTML**
 
 ```html
