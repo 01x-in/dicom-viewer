@@ -48,6 +48,13 @@ describe('createResizeWatcher', () => {
     runFrame();
     runFrame();
     expect(calls).toEqual([['vp-0']]);
+    // The size it reported was the last one, not the first: that size again is nothing new, and the first is.
+    observer().fire([element, 180, 702]);
+    runFrame();
+    expect(calls).toEqual([['vp-0']]);
+    observer().fire([element, 470, 702]);
+    runFrame();
+    expect(calls).toEqual([['vp-0'], ['vp-0']]);
   });
 
   it('puts every viewport that changed in the same frame into one report', () => {
