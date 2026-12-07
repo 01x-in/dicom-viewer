@@ -1,5 +1,15 @@
 # @01x/dicom-viewer-elements
 
+## 1.4.0
+
+### Minor Changes
+
+- 7b99d42: The series browser shows a thin animated bar along the bottom of a thumbnail while the thumbnail is being drawn (and marks the row `aria-busy`). It is not a progress percentage. A toolbar button can now use the new `fullscreen` and `fullscreen-exit` icons.
+
+### Patch Changes
+
+- @01x/dicom-viewer-core@1.4.0
+
 ## 1.3.1
 
 ### Patch Changes
