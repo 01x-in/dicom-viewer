@@ -248,6 +248,44 @@ describe('<dv-series-browser>', () => {
     expect(row(browser, FAKE_IDS.ct).querySelector('img')?.getAttribute('alt')).toBe('');
   });
 
+  it('shows a thin bar on a thumbnail that is still being drawn, and takes it away when it is', async () => {
+    const fake = createFakeViewer();
+    open.push(fake);
+    fake.viewer.viewports.attach('vp-0', document.createElement('div'));
+    await fake.viewer.loadStudy(FAKE_IDS.study);
+    const held = fake.port.holdThumbnails();
+    const browser = document.createElement('dv-series-browser') as DvSeriesBrowserElement;
+    browser.viewer = fake.viewer;
+    document.body.append(browser);
+    await settle(browser);
+    const waiting = row(browser, FAKE_IDS.ct);
+    expect(waiting.querySelector('.thumb .loading-bar')).not.toBeNull();
+    expect(waiting.getAttribute('aria-busy')).toBe('true');
+    // The bar is decoration: the thumbnail it sits on is hidden from assistive technology.
+    expect(waiting.querySelector('.thumb')?.getAttribute('aria-hidden')).toBe('true');
+    // A series with nothing to draw never waits for a picture.
+    expect(row(browser, FAKE_IDS.seg).querySelector('.loading-bar')).toBeNull();
+    held.release();
+    await settle(browser);
+    expect(waiting.querySelector('.loading-bar')).toBeNull();
+    expect(waiting.hasAttribute('aria-busy')).toBe(false);
+    expect(waiting.querySelector('img')).not.toBeNull();
+  });
+
+  it('takes the bar away when a thumbnail cannot be drawn', async () => {
+    const fake = createFakeViewer();
+    open.push(fake);
+    fake.viewer.viewports.attach('vp-0', document.createElement('div'));
+    await fake.viewer.loadStudy(FAKE_IDS.study);
+    fake.port.failNextThumbnail();
+    const browser = document.createElement('dv-series-browser') as DvSeriesBrowserElement;
+    browser.viewer = fake.viewer;
+    document.body.append(browser);
+    await settle(browser);
+    expect(row(browser, FAKE_IDS.ct).querySelector('.loading-bar')).toBeNull();
+    expect(row(browser, FAKE_IDS.ct).hasAttribute('aria-busy')).toBe(false);
+  });
+
   it('keeps a row usable when its thumbnail cannot be drawn', async () => {
     const fake = createFakeViewer();
     open.push(fake);
