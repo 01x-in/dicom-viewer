@@ -24,6 +24,7 @@ import type { SegmentationDisplay } from '../segmentations/display';
 import type { SegmentationHeader } from '../segmentations/header';
 import type { SegmentIndexEntry, SegmentIndexResult } from '../segmentations/segment-index';
 import type { PrimaryTool } from '../tools';
+import type { FrameCacheChange } from '../series-progress';
 
 export const STUDY = '1.2.3';
 export const CT = '1.2.3.1';
@@ -491,6 +492,14 @@ export interface FakePort extends RenderingPort {
   readonly volumeCalls: string[];
   /** How many times the viewer asked the engine to redraw at the size of the viewports' elements. */
   resizeCalls: number;
+  /** The image ids of every stack `renderStack` or `renderVolume` was asked to draw, in order. */
+  readonly renderedStacks: (readonly string[])[];
+  /** Puts a frame in the fake image cache, as the engine does when a frame has loaded, and says so to the listeners. */
+  cacheFrame(imageId: string): void;
+  /** Takes a frame out of the fake image cache, and says so to the listeners. */
+  evictFrame(imageId: string): void;
+  /** How many listeners the viewer has on the fake image cache now. */
+  frameListeners(): number;
   /** Makes `renderVolume` throw `VolumeUnsupportedError`, as an engine without WebGL would. */
   volumeUnsupported: boolean;
   /** Holds every `renderStack` until `release()`, to test what happens while one is in flight. */
@@ -545,6 +554,9 @@ export function fakePort(): FakePort {
   let thumbnailsInFlight = 0;
   let thumbnailPeak = 0;
   let gate: Promise<void> | undefined;
+  const cachedFrames = new Set<string>();
+  const renderedStacks: (readonly string[])[] = [];
+  const frameListeners = new Set<(change: FrameCacheChange) => void>();
 
   const fakeFault = (handle: SegmentationHandle): 'refuse' | 'throw' | undefined => {
     const found = segmentationHandles.find((candidate) => candidate === handle);
@@ -558,6 +570,7 @@ export function fakePort(): FakePort {
     orientation: MprOrientation | undefined,
   ): Promise<FakeStackPort> {
     log.push(`${orientation ?? 'render'} ${stack.imageIds[0] ?? '?'}`);
+    renderedStacks.push(stack.imageIds);
     await gate;
     const listeners = new Set<(index: number) => void>();
     const viewListeners = new Set<(view: ViewSnapshot) => void>();
@@ -887,8 +900,26 @@ export function fakePort(): FakePort {
       port.resizeCalls += 1;
       log.push('resize');
     },
+    renderedStacks,
+    isFrameLoaded: (imageId) => cachedFrames.has(imageId),
+    onFrameCache(listener) {
+      frameListeners.add(listener);
+      return () => {
+        frameListeners.delete(listener);
+      };
+    },
+    cacheFrame(imageId): void {
+      cachedFrames.add(imageId);
+      for (const listener of [...frameListeners]) listener({ imageId, loaded: true });
+    },
+    evictFrame(imageId): void {
+      cachedFrames.delete(imageId);
+      for (const listener of [...frameListeners]) listener({ imageId, loaded: false });
+    },
+    frameListeners: () => frameListeners.size,
     destroy(): void {
       port.destroyed = true;
+      frameListeners.clear();
     },
   };
   return port;

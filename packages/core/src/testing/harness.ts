@@ -35,6 +35,7 @@ export function harness(
   open.push(viewer);
   const events: Harness['events'] = {
     'study:loaded': [],
+    'series:progress': [],
     'viewport:image': [],
     'viewport:voi': [],
     'viewport:camera': [],
@@ -57,6 +58,7 @@ export function harness(
     error: [],
   };
   viewer.on('study:loaded', (event) => events['study:loaded'].push(event));
+  viewer.on('series:progress', (event) => events['series:progress'].push(event));
   viewer.on('viewport:image', (event) => events['viewport:image'].push(event));
   viewer.on('viewport:voi', (event) => events['viewport:voi'].push(event));
   viewer.on('viewport:camera', (event) => events['viewport:camera'].push(event));
