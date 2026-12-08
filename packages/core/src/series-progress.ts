@@ -5,7 +5,10 @@ export interface SeriesProgress {
   readonly seriesInstanceUID: string;
   /** Frames loaded now. It goes down when frames leave the cache, for example when a series is no longer on screen. */
   readonly loaded: number;
-  /** Frames the series has in the stacks that were shown. */
+  /**
+   * Frames the series has in the stacks that were shown. 0 means the series is not counted any
+   * more: its only stack could not be drawn, after it was announced.
+   */
   readonly total: number;
 }
 
@@ -37,9 +40,11 @@ export interface SeriesProgressTracker {
   readonly api: ProgressApi;
   /**
    * Starts counting the frames of a stack of a series. A series shown as more than one stack counts
-   * the frames of all of them, once each. Frames already in the cache count at once.
+   * the frames of all of them, once each. Frames already in the cache count at once. Returns a
+   * function that takes back what this call added, for a stack that could not be drawn: the frames
+   * (and the series, if they were all of it) that were there before stay.
    */
-  track(source: FrameSource, seriesInstanceUID: string, imageIds: readonly string[]): void;
+  track(source: FrameSource, seriesInstanceUID: string, imageIds: readonly string[]): () => void;
   /** For a different study: forgets every series. Nothing is said about it. */
   clear(): void;
   /** Stops listening to the engine and refuses what comes next. */
@@ -112,21 +117,41 @@ export function createSeriesProgress(
         return counted === undefined ? undefined : snapshot(seriesInstanceUID, counted);
       },
     },
-    track(source, seriesInstanceUID, imageIds): void {
-      if (disposed) return;
+    track(source, seriesInstanceUID, imageIds): () => void {
+      if (disposed) return () => undefined;
       stopListening ??= source.onFrameCache(onCache);
       let counted = series.get(seriesInstanceUID);
       if (counted === undefined) {
         counted = { ids: new Set(), loaded: new Set(), said: undefined };
         series.set(seriesInstanceUID, counted);
       }
+      const mine = counted;
+      const added: string[] = [];
       for (const imageId of imageIds) {
-        if (counted.ids.has(imageId)) continue;
-        counted.ids.add(imageId);
+        if (mine.ids.has(imageId)) continue;
+        mine.ids.add(imageId);
+        added.push(imageId);
         owners.set(imageId, seriesInstanceUID);
-        if (source.isFrameLoaded(imageId)) counted.loaded.add(imageId);
+        if (source.isFrameLoaded(imageId)) mine.loaded.add(imageId);
       }
       markChanged(seriesInstanceUID);
+      return () => {
+        // Cleared, disposed, or replaced since: there is nothing of this call's left to take back.
+        if (disposed || series.get(seriesInstanceUID) !== mine) return;
+        for (const imageId of added) {
+          mine.ids.delete(imageId);
+          mine.loaded.delete(imageId);
+          if (owners.get(imageId) === seriesInstanceUID) owners.delete(imageId);
+        }
+        if (mine.ids.size > 0) {
+          markChanged(seriesInstanceUID);
+          return;
+        }
+        series.delete(seriesInstanceUID);
+        changed.delete(seriesInstanceUID);
+        // Told about, and now gone: say so, or a listener keeps a series that is not there.
+        if (mine.said !== undefined) announce({ seriesInstanceUID, loaded: 0, total: 0 });
+      };
     },
     clear(): void {
       series.clear();

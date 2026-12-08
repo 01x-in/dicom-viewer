@@ -964,8 +964,6 @@ export function createViewerCore(
     readonly volumeKey: string | undefined;
   }> {
     const renderOptions = { imageIndex: desired.imageIndex, prefetchRadius };
-    // Before the first frame is asked for, so the count starts from zero and goes up.
-    progress.track(port, seriesInstanceUID, stack.imageIds);
     const requested = desired.orientation;
     if (requested === undefined) {
       return {
@@ -1052,10 +1050,20 @@ export function createViewerCore(
         );
       }
       const port = await portPromise;
-      const drawn = await drawPlane(port, element, stack, seriesInstanceUID, desired);
+      // Before the first frame is asked for, so the count starts from zero and goes up. Taken back
+      // when nothing is drawn, so a series that never showed is not counted.
+      const untrack = progress.track(port, seriesInstanceUID, stack.imageIds);
+      let drawn: Awaited<ReturnType<typeof drawPlane>>;
+      try {
+        drawn = await drawPlane(port, element, stack, seriesInstanceUID, desired);
+      } catch (error) {
+        untrack();
+        throw error;
+      }
       const { port: stackPort, mpr, volumeKey } = drawn;
       if (destroyed || runtime.element !== element) {
         // Detached or destroyed while the render was in flight.
+        untrack();
         stackPort.destroy();
         releaseVolume(volumeKey);
         return;

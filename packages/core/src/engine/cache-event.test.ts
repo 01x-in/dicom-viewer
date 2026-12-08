@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { imageIdOf } from './cache-event';
+import { imageIdOf, volumeImageIdsOf } from './cache-event';
 
 describe('imageIdOf', () => {
   it('reads the image of an added frame', () => {
@@ -28,5 +28,31 @@ describe('imageIdOf', () => {
   it('is undefined for an id that is not text, or is empty', () => {
     expect(imageIdOf({ imageId: 7 }, 'removed')).toBeUndefined();
     expect(imageIdOf({ imageId: '' }, 'removed')).toBeUndefined();
+  });
+});
+
+describe('volumeImageIdsOf', () => {
+  it('reads the image ids of the volume', () => {
+    expect(volumeImageIdsOf({ volume: { imageIds: ['a', 'b'] }, volumeId: 'v' })).toEqual([
+      'a',
+      'b',
+    ]);
+  });
+
+  it('keeps only ids that are text and not empty', () => {
+    expect(volumeImageIdsOf({ volume: { imageIds: ['a', 3, '', null, 'b'] } })).toEqual(['a', 'b']);
+  });
+
+  it.each([
+    undefined,
+    null,
+    'x',
+    {},
+    { volumeId: 'v' },
+    { volume: null },
+    { volume: {} },
+    { volume: { imageIds: 'a' } },
+  ])('is empty for a detail that is not shaped as expected: %j', (detail) => {
+    expect(volumeImageIdsOf(detail)).toEqual([]);
   });
 });

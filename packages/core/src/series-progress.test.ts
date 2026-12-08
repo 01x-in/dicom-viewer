@@ -206,6 +206,75 @@ describe('createSeriesProgress', () => {
     expect(emitted).toEqual([{ seriesInstanceUID: '1.2.9', loaded: 1, total: 2 }]);
   });
 
+  describe('taking back what a call added', () => {
+    it('forgets a series that was never said, and says nothing', async () => {
+      const { tracker, emitted } = setup();
+      const undo = tracker.track(frames(['a']), '1.2.3', IDS);
+      undo();
+      await tick();
+      expect(tracker.api.get('1.2.3')).toBeUndefined();
+      expect(emitted).toEqual([]);
+    });
+
+    it('says a series that was said is gone, with a total of 0', async () => {
+      const { tracker, emitted } = setup();
+      const source = frames();
+      const undo = tracker.track(source, '1.2.3', IDS);
+      await tick();
+      emitted.length = 0;
+      undo();
+      expect(tracker.api.get('1.2.3')).toBeUndefined();
+      expect(emitted).toEqual([{ seriesInstanceUID: '1.2.3', loaded: 0, total: 0 }]);
+      // Its frames are not counted any more.
+      source.add('a');
+      await tick();
+      expect(emitted).toHaveLength(1);
+    });
+
+    it('leaves what was there before: a series shown again that fails keeps its count', async () => {
+      const { tracker, emitted } = setup();
+      const source = frames(['a']);
+      tracker.track(source, '1.2.3', IDS);
+      await tick();
+      emitted.length = 0;
+      const undo = tracker.track(source, '1.2.3', IDS);
+      undo();
+      await tick();
+      expect(tracker.api.get('1.2.3')).toEqual({ seriesInstanceUID: '1.2.3', loaded: 1, total: 4 });
+      expect(emitted).toEqual([]);
+    });
+
+    it('takes back only the frames of the stack that failed', async () => {
+      const { tracker, emitted } = setup();
+      const source = frames(['a', 'c']);
+      tracker.track(source, '1.2.3', ['a', 'b']);
+      const undo = tracker.track(source, '1.2.3', ['b', 'c']);
+      expect(tracker.api.get('1.2.3')).toEqual({ seriesInstanceUID: '1.2.3', loaded: 2, total: 3 });
+      await tick();
+      emitted.length = 0;
+      undo();
+      expect(tracker.api.get('1.2.3')).toEqual({ seriesInstanceUID: '1.2.3', loaded: 1, total: 2 });
+      await tick();
+      expect(emitted).toEqual([{ seriesInstanceUID: '1.2.3', loaded: 1, total: 2 }]);
+    });
+
+    it('does nothing after clear, dispose, or when the series was tracked anew', async () => {
+      const { tracker, emitted } = setup();
+      const source = frames();
+      const first = tracker.track(source, '1.2.3', IDS);
+      tracker.clear();
+      const second = tracker.track(source, '1.2.3', ['a']);
+      await tick();
+      emitted.length = 0;
+      first();
+      expect(tracker.api.get('1.2.3')).toEqual({ seriesInstanceUID: '1.2.3', loaded: 0, total: 1 });
+      tracker.dispose();
+      second();
+      await tick();
+      expect(emitted).toEqual([]);
+    });
+  });
+
   it('lets go of the cache and says nothing more once disposed', async () => {
     const { tracker, emitted } = setup();
     const source = frames();

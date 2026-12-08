@@ -530,6 +530,8 @@ export interface FakePort extends RenderingPort {
   holdSegmentationLoads(): { release(): void };
   /** Every thumbnail asked for, as `imageId@size`. */
   readonly thumbnailCalls: string[];
+  /** Makes the next `renderStack` or `renderVolume` reject with this error. */
+  failNextRender(error: Error): void;
   /** Makes the next `renderThumbnail` fail. */
   failNextThumbnail(): void;
   /** Holds every `renderThumbnail` until `release()`. Reports how many are in flight at most at once. */
@@ -549,6 +551,7 @@ export function fakePort(): FakePort {
   let segmentationGate: Promise<void> | undefined;
   const volumeCalls: string[] = [];
   const thumbnailCalls: string[] = [];
+  let renderFailure: Error | undefined;
   let thumbnailFailure = false;
   let thumbnailGate: Promise<void> | undefined;
   let thumbnailsInFlight = 0;
@@ -569,6 +572,11 @@ export function fakePort(): FakePort {
     options: RenderStackOptions,
     orientation: MprOrientation | undefined,
   ): Promise<FakeStackPort> {
+    if (renderFailure !== undefined) {
+      const failure = renderFailure;
+      renderFailure = undefined;
+      throw failure;
+    }
     log.push(`${orientation ?? 'render'} ${stack.imageIds[0] ?? '?'}`);
     renderedStacks.push(stack.imageIds);
     await gate;
@@ -786,6 +794,9 @@ export function fakePort(): FakePort {
       };
     },
     thumbnailCalls,
+    failNextRender(error): void {
+      renderFailure = error;
+    },
     failNextThumbnail(): void {
       thumbnailFailure = true;
     },

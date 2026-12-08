@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { CT, STUDY } from './testing/fakes';
+import { CT, CT_TWO_STACKS, STUDY } from './testing/fakes';
 import { destroyViewersAfterEach, harness, type Harness } from './testing/harness';
 
 destroyViewersAfterEach();
@@ -75,12 +75,44 @@ describe('viewer.progress', () => {
     await h.viewer.loadStudy(STUDY);
     await h.viewer.setViewportSeries('vp-0', CT);
     const ids = idsOf(h);
-    await h.viewer.setViewportSeries('vp-0', CT, { imageIndex: 1 });
     for (const id of ids) h.port.cacheFrame(id);
-    // Shown again: nothing is counted twice.
-    await h.viewer.setViewportSeries('vp-0', CT, { imageIndex: 0 });
-    expect(h.viewer.progress.get(CT)?.total).toBe(ids.length);
-    expect(h.viewer.progress.get(CT)?.loaded).toBe(ids.length);
+    // Another series takes the viewport, and then this one comes back: it is tracked again.
+    await h.viewer.setViewportSeries('vp-0', CT_TWO_STACKS);
+    await h.viewer.setViewportSeries('vp-0', CT);
+    expect(h.port.renderedStacks.filter((stack) => stack[0] === ids[0])).toHaveLength(2);
+    expect(h.viewer.progress.get(CT)).toEqual({
+      seriesInstanceUID: CT,
+      loaded: ids.length,
+      total: ids.length,
+    });
+  });
+
+  it('does not count a series whose stack could not be drawn', async () => {
+    const h = harness();
+    h.viewer.viewports.attach('vp-0', h.element);
+    await h.viewer.loadStudy(STUDY);
+    h.port.failNextRender(new Error('The engine could not draw it.'));
+    await expect(h.viewer.setViewportSeries('vp-0', CT)).rejects.toThrow('could not draw');
+    await tick();
+    expect(h.viewer.progress.get(CT)).toBeUndefined();
+    // If it was announced before it failed, it was announced as gone.
+    expect(h.events['series:progress'].at(-1)?.total ?? 0).toBe(0);
+  });
+
+  it('keeps the count of a series that was shown when showing it again fails', async () => {
+    const h = harness();
+    const ids = await shown(h);
+    for (const id of ids) h.port.cacheFrame(id);
+    h.port.failNextRender(new Error('The engine could not draw it.'));
+    // Another plane of the same series is drawn again, and that fails.
+    await expect(
+      h.viewer.setViewportSeries('vp-0', CT, { orientation: 'coronal' }),
+    ).rejects.toThrow('could not draw');
+    expect(h.viewer.progress.get(CT)).toEqual({
+      seriesInstanceUID: CT,
+      loaded: ids.length,
+      total: ids.length,
+    });
   });
 
   it('forgets every series when another study is loaded', async () => {
