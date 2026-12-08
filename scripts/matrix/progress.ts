@@ -160,6 +160,7 @@ export async function scenarioProgress(browser: Browser, input: HeadlessInput): 
       j2k,
     );
     const before = (await page.evaluate(() => window.__dvProgress?.length)) ?? 0;
+    const atRelease = (await progressOf(j2k))?.loaded ?? 0;
     await page.evaluate((uid) => window.__dvViewer?.setViewportSeries('vp-0', uid), evrle);
     await page.waitForTimeout(1500);
     const left = await progressOf(j2k);
@@ -168,13 +169,17 @@ export async function scenarioProgress(browser: Browser, input: HeadlessInput): 
         `a plane given back before it loaded left ${String(left?.loaded)} frames counted as loaded`,
       );
     }
-    // After the plane was given back, the count of the series never went up on the way to zero.
+    // From what was loaded when the plane was given back, the count only goes down, to zero: no
+    // event, the first included, reports more frames than were there.
     const after = ((await page.evaluate(() => window.__dvProgress)) ?? [])
       .slice(before)
       .filter((change) => change.seriesInstanceUID === j2k)
       .map((change) => change.loaded);
-    if (after.some((value, at) => at > 0 && value > (after[at - 1] ?? 0))) {
-      failures.push(`the count went up after the plane was given back: ${JSON.stringify(after)}`);
+    const sequence = [atRelease, ...after];
+    if (sequence.some((value, at) => at > 0 && value > (sequence[at - 1] ?? 0))) {
+      failures.push(
+        `the count went up after the plane was given back: ${JSON.stringify(sequence)}`,
+      );
     }
     if (after.length > 0 && after.at(-1) !== 0) {
       failures.push(`the last event after the plane was given back said ${String(after.at(-1))}`);

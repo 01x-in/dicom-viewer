@@ -329,7 +329,7 @@ describe('createSeriesProgress', () => {
       const { tracker, emitted } = setup();
       tracker.track(frames(), '1.2.3', IDS);
       await tick();
-      expect(emitted).toHaveLength(1);
+      expect(emitted).toEqual([{ seriesInstanceUID: '1.2.3', loaded: 0, total: 4 }]);
     });
   });
 

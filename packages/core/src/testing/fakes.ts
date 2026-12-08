@@ -574,15 +574,17 @@ export function fakePort(): FakePort {
     throw failure;
   }
 
+  const renderFailurePending = (): boolean => renderFailure !== undefined;
+
   async function renderFake(
     element: HTMLElement,
     stack: SeriesStack,
     options: RenderStackOptions,
     orientation: MprOrientation | undefined,
   ): Promise<FakeStackPort> {
+    renderedStacks.push(stack.imageIds);
     takeRenderFailure();
     log.push(`${orientation ?? 'render'} ${stack.imageIds[0] ?? '?'}`);
-    renderedStacks.push(stack.imageIds);
     await gate;
     const listeners = new Set<(index: number) => void>();
     const viewListeners = new Set<(view: ViewSnapshot) => void>();
@@ -834,8 +836,8 @@ export function fakePort(): FakePort {
     },
     async renderVolume(element, stack, options: RenderVolumeOptions): Promise<StackPort> {
       volumeCalls.push(`${options.orientation} ${stack.imageIds[0] ?? '?'}`);
-      takeRenderFailure();
-      if (port.volumeUnsupported) {
+      // An injected failure comes first: `renderFake` throws it, after it has logged the attempt.
+      if (port.volumeUnsupported && !renderFailurePending()) {
         throw new VolumeUnsupportedError('The fake engine cannot draw a volume.');
       }
       return renderFake(element, stack, options, options.orientation);
