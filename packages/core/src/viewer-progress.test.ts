@@ -95,8 +95,8 @@ describe('viewer.progress', () => {
     await expect(h.viewer.setViewportSeries('vp-0', CT)).rejects.toThrow('could not draw');
     await tick();
     expect(h.viewer.progress.get(CT)).toBeUndefined();
-    // If it was announced before it failed, it was announced as gone.
-    expect(h.events['series:progress'].at(-1)?.total ?? 0).toBe(0);
+    // Held back until it was drawn, so nothing was said about it, not even that it is gone.
+    expect(h.events['series:progress']).toEqual([]);
   });
 
   it('keeps the count of a series that was shown when showing it again fails', async () => {

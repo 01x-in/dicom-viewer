@@ -209,7 +209,7 @@ describe('createSeriesProgress', () => {
   describe('taking back what a call added', () => {
     it('forgets a series that was never said, and says nothing', async () => {
       const { tracker, emitted } = setup();
-      const undo = tracker.track(frames(['a']), '1.2.3', IDS);
+      const { undo } = tracker.track(frames(['a']), '1.2.3', IDS);
       undo();
       await tick();
       expect(tracker.api.get('1.2.3')).toBeUndefined();
@@ -219,7 +219,7 @@ describe('createSeriesProgress', () => {
     it('says a series that was said is gone, with a total of 0', async () => {
       const { tracker, emitted } = setup();
       const source = frames();
-      const undo = tracker.track(source, '1.2.3', IDS);
+      const { undo } = tracker.track(source, '1.2.3', IDS);
       await tick();
       emitted.length = 0;
       undo();
@@ -237,7 +237,7 @@ describe('createSeriesProgress', () => {
       tracker.track(source, '1.2.3', IDS);
       await tick();
       emitted.length = 0;
-      const undo = tracker.track(source, '1.2.3', IDS);
+      const { undo } = tracker.track(source, '1.2.3', IDS);
       undo();
       await tick();
       expect(tracker.api.get('1.2.3')).toEqual({ seriesInstanceUID: '1.2.3', loaded: 1, total: 4 });
@@ -248,7 +248,7 @@ describe('createSeriesProgress', () => {
       const { tracker, emitted } = setup();
       const source = frames(['a', 'c']);
       tracker.track(source, '1.2.3', ['a', 'b']);
-      const undo = tracker.track(source, '1.2.3', ['b', 'c']);
+      const { undo } = tracker.track(source, '1.2.3', ['b', 'c']);
       expect(tracker.api.get('1.2.3')).toEqual({ seriesInstanceUID: '1.2.3', loaded: 2, total: 3 });
       await tick();
       emitted.length = 0;
@@ -261,9 +261,9 @@ describe('createSeriesProgress', () => {
     it('does nothing after clear, dispose, or when the series was tracked anew', async () => {
       const { tracker, emitted } = setup();
       const source = frames();
-      const first = tracker.track(source, '1.2.3', IDS);
+      const { undo: first } = tracker.track(source, '1.2.3', IDS);
       tracker.clear();
-      const second = tracker.track(source, '1.2.3', ['a']);
+      const { undo: second } = tracker.track(source, '1.2.3', ['a']);
       await tick();
       emitted.length = 0;
       first();
@@ -272,6 +272,64 @@ describe('createSeriesProgress', () => {
       second();
       await tick();
       expect(emitted).toEqual([]);
+    });
+  });
+
+  describe('holding a series back until its stack is drawn', () => {
+    it('says nothing while held, however many frames arrive, and then says what is true', async () => {
+      const { tracker, emitted } = setup();
+      const source = frames();
+      const tracking = tracker.track(source, '1.2.3', IDS, { hold: true });
+      source.add('a');
+      source.add('b');
+      await tick();
+      expect(emitted).toEqual([]);
+      expect(tracker.api.get('1.2.3')).toEqual({ seriesInstanceUID: '1.2.3', loaded: 2, total: 4 });
+      tracking.keep();
+      await tick();
+      expect(emitted).toEqual([{ seriesInstanceUID: '1.2.3', loaded: 2, total: 4 }]);
+    });
+
+    it('leaves no trace of a stack that is taken back: not even a burst of events', async () => {
+      const { tracker, emitted } = setup();
+      const source = frames();
+      const tracking = tracker.track(source, '1.2.3', IDS, { hold: true });
+      source.add('a');
+      tracking.undo();
+      await tick();
+      expect(emitted).toEqual([]);
+      expect(tracker.api.get('1.2.3')).toBeUndefined();
+    });
+
+    it('is settled once: a stack kept is not taken back afterwards', async () => {
+      const { tracker, emitted } = setup();
+      const tracking = tracker.track(frames(), '1.2.3', IDS, { hold: true });
+      tracking.keep();
+      tracking.undo();
+      await tick();
+      expect(tracker.api.get('1.2.3')?.total).toBe(4);
+      expect(emitted).toEqual([{ seriesInstanceUID: '1.2.3', loaded: 0, total: 4 }]);
+    });
+
+    it('waits for every stack of the series being drawn', async () => {
+      const { tracker, emitted } = setup();
+      const source = frames();
+      const one = tracker.track(source, '1.2.3', ['a', 'b'], { hold: true });
+      const two = tracker.track(source, '1.2.3', ['c'], { hold: true });
+      one.keep();
+      source.add('a');
+      await tick();
+      expect(emitted).toEqual([]);
+      two.keep();
+      await tick();
+      expect(emitted).toEqual([{ seriesInstanceUID: '1.2.3', loaded: 1, total: 3 }]);
+    });
+
+    it('does not hold a series that is not asked to be', async () => {
+      const { tracker, emitted } = setup();
+      tracker.track(frames(), '1.2.3', IDS);
+      await tick();
+      expect(emitted).toHaveLength(1);
     });
   });
 

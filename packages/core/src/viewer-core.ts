@@ -66,7 +66,12 @@ import {
 } from './overlay';
 import { assertCineFps, type CineApi, type CineController, cineRateOf, createCine } from './cine';
 import { clampZoom, desiredView, sameWindow, sameZoom, viewChanges } from './view';
-import { createSeriesProgress, type ProgressApi, type SeriesProgress } from './series-progress';
+import {
+  createSeriesProgress,
+  type ProgressApi,
+  type SeriesProgress,
+  type Tracking,
+} from './series-progress';
 import { createThumbnails, type ThumbnailsApi } from './thumbnails';
 import { createUiRegistry, type PanelDefinition, type UiApi } from './ui';
 import { createResizeWatcher } from './viewport-resize';
@@ -1038,6 +1043,7 @@ export function createViewerCore(
     }
 
     teardown(runtime);
+    let tracking: Tracking | undefined;
     try {
       const series = await getSeries(studyInstanceUID, seriesInstanceUID);
       assertAlive();
@@ -1052,18 +1058,13 @@ export function createViewerCore(
       const port = await portPromise;
       // Before the first frame is asked for, so the count starts from zero and goes up. Taken back
       // when nothing is drawn, so a series that never showed is not counted.
-      const untrack = progress.track(port, seriesInstanceUID, stack.imageIds);
-      let drawn: Awaited<ReturnType<typeof drawPlane>>;
-      try {
-        drawn = await drawPlane(port, element, stack, seriesInstanceUID, desired);
-      } catch (error) {
-        untrack();
-        throw error;
-      }
+      // Held back, so a render that fails leaves nothing in the events.
+      tracking = progress.track(port, seriesInstanceUID, stack.imageIds, { hold: true });
+      const drawn = await drawPlane(port, element, stack, seriesInstanceUID, desired);
       const { port: stackPort, mpr, volumeKey } = drawn;
       if (destroyed || runtime.element !== element) {
         // Detached or destroyed while the render was in flight.
-        untrack();
+        tracking.undo();
         stackPort.destroy();
         releaseVolume(volumeKey);
         return;
@@ -1125,7 +1126,10 @@ export function createViewerCore(
       // The state describes what is on screen: the stack and the slice that are showing now.
       reportImage(runtime, next, stackPort.getImageIndex(), origin, { stackIndex: stack.index });
       applyView(runtime, viewportState(id) ?? desired, origin);
+      tracking.keep();
     } catch (error) {
+      // Nothing is on screen: the series is not counted for this viewport.
+      tracking?.undo();
       // A viewport that failed shows nothing, and the state must not claim otherwise.
       teardown(runtime);
       if (!destroyed) {

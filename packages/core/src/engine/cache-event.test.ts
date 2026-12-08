@@ -32,15 +32,30 @@ describe('imageIdOf', () => {
 });
 
 describe('volumeImageIdsOf', () => {
-  it('reads the image ids of the volume', () => {
+  it("reads the image ids of the volume in the cache's entry, as Cornerstone sends it", () => {
+    expect(
+      volumeImageIdsOf({
+        volume: { volume: { imageIds: ['a', 'b'] }, volumeId: 'v' },
+        volumeId: 'v',
+      }),
+    ).toEqual(['a', 'b']);
+  });
+
+  it('reads a volume given directly', () => {
     expect(volumeImageIdsOf({ volume: { imageIds: ['a', 'b'] }, volumeId: 'v' })).toEqual([
       'a',
       'b',
     ]);
   });
 
+  it('is empty for an entry whose volume was not made', () => {
+    expect(volumeImageIdsOf({ volume: { volumeId: 'v' }, volumeId: 'v' })).toEqual([]);
+  });
+
   it('keeps only ids that are text and not empty', () => {
-    expect(volumeImageIdsOf({ volume: { imageIds: ['a', 3, '', null, 'b'] } })).toEqual(['a', 'b']);
+    expect(volumeImageIdsOf({ volume: { volume: { imageIds: ['a', 3, '', null, 'b'] } } })).toEqual(
+      ['a', 'b'],
+    );
   });
 
   it.each([
@@ -52,6 +67,8 @@ describe('volumeImageIdsOf', () => {
     { volume: null },
     { volume: {} },
     { volume: { imageIds: 'a' } },
+    { volume: { volume: { imageIds: 'a' } } },
+    { volume: { volume: null } },
   ])('is empty for a detail that is not shaped as expected: %j', (detail) => {
     expect(volumeImageIdsOf(detail)).toEqual([]);
   });

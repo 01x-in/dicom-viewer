@@ -85,7 +85,10 @@ describe('watchFrameCache', () => {
 
   it('asks about every image of a volume once it has gone, and says what the cache holds', async () => {
     cornerstone.loaded.add('a');
-    send(Events.VOLUME_CACHE_VOLUME_REMOVED, { volume: { imageIds: ['a', 'b'] }, volumeId: 'v' });
+    send(Events.VOLUME_CACHE_VOLUME_REMOVED, {
+      volume: { volume: { imageIds: ['a', 'b'] }, volumeId: 'v' },
+      volumeId: 'v',
+    });
     // Cornerstone drops the volume (and what it held) just after the event.
     expect(changes).toEqual([]);
     cornerstone.loaded.delete('a');
@@ -98,19 +101,28 @@ describe('watchFrameCache', () => {
 
   it('says a frame of a gone volume is still loaded when the cache still holds it', async () => {
     cornerstone.loaded.add('a');
-    send(Events.VOLUME_CACHE_VOLUME_REMOVED, { volume: { imageIds: ['a'] }, volumeId: 'v' });
+    send(Events.VOLUME_CACHE_VOLUME_REMOVED, {
+      volume: { volume: { imageIds: ['a'] }, volumeId: 'v' },
+      volumeId: 'v',
+    });
     await microtasks();
     expect(changes).toEqual([{ imageId: 'a', loaded: true }]);
   });
 
   it('stops listening, and says nothing about a volume that went before it stopped', async () => {
-    send(Events.VOLUME_CACHE_VOLUME_REMOVED, { volume: { imageIds: ['a'] }, volumeId: 'v' });
+    send(Events.VOLUME_CACHE_VOLUME_REMOVED, {
+      volume: { volume: { imageIds: ['a'] }, volumeId: 'v' },
+      volumeId: 'v',
+    });
     stop();
     await microtasks();
     cornerstone.loaded.add('b');
     send(Events.IMAGE_CACHE_IMAGE_ADDED, { image: { imageId: 'b' } });
     send(Events.IMAGE_CACHE_IMAGE_REMOVED, { imageId: 'b' });
-    send(Events.VOLUME_CACHE_VOLUME_REMOVED, { volume: { imageIds: ['b'] }, volumeId: 'w' });
+    send(Events.VOLUME_CACHE_VOLUME_REMOVED, {
+      volume: { volume: { imageIds: ['b'] }, volumeId: 'w' },
+      volumeId: 'w',
+    });
     await microtasks();
     expect(changes).toEqual([]);
   });

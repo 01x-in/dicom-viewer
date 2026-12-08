@@ -15,10 +15,13 @@ export function imageIdOf(detail: unknown, kind: 'added' | 'removed'): string | 
 /**
  * The image ids of the volume a `VOLUME_CACHE_VOLUME_REMOVED` event is about, or none for a detail
  * that is not shaped as expected (Cornerstone also sends the event with only a `volumeId`).
+ * `detail.volume` is the cache's entry for the volume, which holds the volume itself as `.volume`;
+ * a volume given directly is read too.
  */
 export function volumeImageIdsOf(detail: unknown): readonly string[] {
   if (typeof detail !== 'object' || detail === null || !('volume' in detail)) return [];
-  const { volume } = detail;
+  let volume: unknown = detail.volume;
+  if (typeof volume === 'object' && volume !== null && 'volume' in volume) volume = volume.volume;
   if (typeof volume !== 'object' || volume === null || !('imageIds' in volume)) return [];
   const { imageIds } = volume;
   return Array.isArray(imageIds)
