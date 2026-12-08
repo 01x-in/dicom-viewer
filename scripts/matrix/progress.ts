@@ -159,16 +159,20 @@ export async function scenarioProgress(browser: Browser, input: HeadlessInput): 
       (uid) => window.__dvViewer?.setViewportSeries('vp-0', uid, { orientation: 'coronal' }),
       j2k,
     );
-    // Read together, so no event falls between the count and the place the later events start.
-    const released = await page.evaluate(
-      (uid) => ({
-        before: window.__dvProgress?.length ?? 0,
-        loaded: window.__dvViewer?.progress.get(uid)?.loaded ?? 0,
-      }),
-      j2k,
+    // The count and the place the later events start are read in the same turn that gives the
+    // plane back, so no event can fall between them and the release.
+    const { before, loaded: atRelease } = await page.evaluate(
+      async ([uid, other]) => {
+        const viewer = window.__dvViewer;
+        const seen = {
+          before: window.__dvProgress?.length ?? 0,
+          loaded: viewer?.progress.get(uid)?.loaded ?? 0,
+        };
+        await viewer?.setViewportSeries('vp-0', other);
+        return seen;
+      },
+      [j2k, evrle] as const,
     );
-    const { before, loaded: atRelease } = released;
-    await page.evaluate((uid) => window.__dvViewer?.setViewportSeries('vp-0', uid), evrle);
     await page.waitForTimeout(1500);
     const left = await progressOf(j2k);
     if (left?.loaded !== 0) {
