@@ -180,7 +180,7 @@ const LAYOUT: MenuItem = {
       id: `layout-${layout}`,
       label: LAYOUT_LABELS[layout],
       enabled: () => true,
-      run: () => viewer.setLayout(layout),
+      run: () => viewer.setLayout(layout, { repeatSeries: true }),
       // A 2x2 of planes is the last entry, not this one.
       pressed: () =>
         viewer.getState().layout === layout && viewer.commands.pressed('mpr.show') !== true,

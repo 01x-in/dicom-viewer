@@ -442,6 +442,7 @@ The state of the viewer (layout, and in each viewport the series, plane, slice, 
 
 ```ts
 await viewer.setLayout('2x2'); // '1x1' | '1x2' | '2x2' | '1+3'; the viewports are vp-0 to vp-3
+await viewer.setLayout('1x2', { repeatSeries: true }); // new viewports show the active viewport's series
 await viewer.setViewportSeries('vp-1', seriesInstanceUID, { orientation: 'coronal' });
 await viewer.showMpr(); // axial, sagittal, coronal, and the slices, of the series on screen
 

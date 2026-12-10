@@ -185,6 +185,7 @@ export type {
   ViewportMprInfo,
   NavigateResult,
   NavigateTarget,
+  SetLayoutOptions,
   SetViewportSeriesOptions,
   ToolsApi,
   Viewer,

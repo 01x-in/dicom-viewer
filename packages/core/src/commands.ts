@@ -147,7 +147,9 @@ function builtins(): Readonly<Record<string, Command>> {
       keyMatcher: () => (action) => action.type === 'cine',
     },
     'layout.set': {
-      run: ({ viewer }, args) => viewer.setLayout(parse(layoutArgs, 'layout.set', args).layout),
+      // A person who picks a bigger layout expects pictures in it, not empty boxes.
+      run: ({ viewer }, args) =>
+        viewer.setLayout(parse(layoutArgs, 'layout.set', args).layout, { repeatSeries: true }),
       pressed: ({ viewer }, args) =>
         viewer.getState().layout === parse(layoutArgs, 'layout.set', args).layout,
       // Changing the layout needs no series.

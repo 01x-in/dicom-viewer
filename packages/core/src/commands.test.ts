@@ -64,6 +64,15 @@ describe('viewer.commands', () => {
     expect(h.viewer.commands.enabled('layout.set', { layout: '1x1' })).toBe(true);
   });
 
+  it('layout.set shows the active series in the viewports it adds, as a button should', async () => {
+    const h = harness();
+    h.viewer.viewports.attach('vp-0', h.element);
+    await h.viewer.loadStudy(STUDY);
+    await h.viewer.setViewportSeries('vp-0', CT);
+    await h.viewer.commands.run('layout.set', { layout: '1x2' });
+    expect(h.viewer.getState().viewports[1]).toMatchObject({ id: 'vp-1', seriesInstanceUID: CT });
+  });
+
   it('refuses a layout that does not exist, without running it', async () => {
     const { viewer } = harness();
     await expect(viewer.commands.run('layout.set', { layout: '3x3' })).rejects.toThrow(RangeError);
