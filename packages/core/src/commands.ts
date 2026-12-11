@@ -148,8 +148,11 @@ function builtins(): Readonly<Record<string, Command>> {
     },
     'layout.set': {
       // A person who picks a bigger layout expects pictures in it, not empty boxes.
-      run: ({ viewer }, args) =>
-        viewer.setLayout(parse(layoutArgs, 'layout.set', args).layout, { repeatSeries: true }),
+      run: ({ viewer, viewportId }, args) =>
+        viewer.setLayout(parse(layoutArgs, 'layout.set', args).layout, {
+          repeatSeries: true,
+          repeatFrom: viewportId,
+        }),
       pressed: ({ viewer }, args) =>
         viewer.getState().layout === parse(layoutArgs, 'layout.set', args).layout,
       // Changing the layout needs no series.

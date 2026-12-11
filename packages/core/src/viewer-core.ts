@@ -149,6 +149,11 @@ export interface SetLayoutOptions {
    * `false`. The shell's layout menu and the `layout.set` command set it.
    */
   readonly repeatSeries?: boolean;
+  /**
+   * With `repeatSeries`, the viewport whose series is repeated, instead of the active one: a toolbar
+   * bound to one viewport names it. It must be in the current layout, or the call rejects.
+   */
+  readonly repeatFrom?: string;
 }
 
 export interface SetViewportSeriesOptions {
@@ -1368,13 +1373,27 @@ export function createViewerCore(
     } catch (error) {
       return Promise.reject(toError(error));
     }
-    return enqueue(() => applyLayoutNow(layout, layoutOptions.repeatSeries === true));
+    return enqueue(() =>
+      applyLayoutNow(
+        layout,
+        layoutOptions.repeatSeries === true,
+        layoutOptions.repeatFrom ?? activeViewport,
+      ),
+    );
   }
 
-  /** Changes the layout, and with `repeatSeries` fills the viewports it adds. Runs inside the queue. */
-  async function applyLayoutNow(layout: LayoutId, repeatSeries = false): Promise<void> {
+  /**
+   * Changes the layout, and with `repeatSeries` fills the viewports it adds with the series of
+   * `repeatFrom` (the active viewport unless named). Runs inside the queue.
+   */
+  async function applyLayoutNow(
+    layout: LayoutId,
+    repeatSeries = false,
+    repeatFrom: string = activeViewport,
+  ): Promise<void> {
     const before = new Set(store.getState().viewports.map((viewport) => viewport.id));
-    const source = viewportState(activeViewport);
+    // Checked before anything changes, so a viewport that is not there leaves the layout as it was.
+    const source = repeatSeries ? requireViewport(repeatFrom) : undefined;
     store.update((state) => {
       if (state.layout === layout) return {};
       return { layout, viewports: fitToLayout(state.viewports, layout) };

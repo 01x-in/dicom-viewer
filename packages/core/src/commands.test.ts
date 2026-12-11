@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { CT, STUDY } from './testing/fakes';
+import { CT, CT_TWO_STACKS, STUDY } from './testing/fakes';
 import { destroyViewersAfterEach, harness, type Harness } from './testing/harness';
 
 destroyViewersAfterEach();
@@ -71,6 +71,20 @@ describe('viewer.commands', () => {
     await h.viewer.setViewportSeries('vp-0', CT);
     await h.viewer.commands.run('layout.set', { layout: '1x2' });
     expect(h.viewer.getState().viewports[1]).toMatchObject({ id: 'vp-1', seriesInstanceUID: CT });
+  });
+
+  it('layout.set repeats the viewport it is run for, not the active one', async () => {
+    const h = harness();
+    h.viewer.viewports.attach('vp-0', h.element);
+    await h.viewer.loadStudy(STUDY);
+    await h.viewer.setViewportSeries('vp-0', CT);
+    await h.viewer.setLayout('1x2');
+    const second = document.createElement('div');
+    h.viewer.viewports.attach('vp-1', second);
+    await h.viewer.setViewportSeries('vp-1', CT_TWO_STACKS);
+    second.dispatchEvent(new Event('pointerdown'));
+    await h.viewer.commands.run('layout.set', { layout: '2x2' }, { viewportId: 'vp-0' });
+    expect(h.viewer.getState().viewports[2]?.seriesInstanceUID).toBe(CT);
   });
 
   it('refuses a layout that does not exist, without running it', async () => {
