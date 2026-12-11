@@ -125,18 +125,18 @@ describe('setLayout', () => {
       const second = document.createElement('div');
       h.viewer.viewports.attach('vp-1', second);
       await h.viewer.setViewportSeries('vp-1', CT_TWO_STACKS);
-      second.dispatchEvent(new Event('pointerdown'));
-      await h.viewer.setLayout('2x2', { repeatSeries: true, repeatFrom: 'vp-0' });
-      expect(h.viewer.getState().viewports[2]?.seriesInstanceUID).toBe(CT);
+      h.viewer.viewports.setActive('vp-0');
+      await h.viewer.setLayout('2x2', { repeatSeries: true, repeatFrom: 'vp-1' });
+      expect(h.viewer.getState().viewports[2]?.seriesInstanceUID).toBe(CT_TWO_STACKS);
     });
 
-    it('rejects a repeatFrom the layout does not have, and changes nothing', async () => {
+    it('rejects a repeatFrom only the new layout has, and changes nothing', async () => {
       const h = harness();
       await ready(h);
       await h.viewer.setViewportSeries('vp-0', CT);
       await expect(
-        h.viewer.setLayout('1x2', { repeatSeries: true, repeatFrom: 'vp-3' }),
-      ).rejects.toThrow('vp-3');
+        h.viewer.setLayout('2x2', { repeatSeries: true, repeatFrom: 'vp-1' }),
+      ).rejects.toThrow('vp-1');
       expect(h.viewer.getState().layout).toBe('1x1');
     });
 

@@ -82,9 +82,19 @@ describe('viewer.commands', () => {
     const second = document.createElement('div');
     h.viewer.viewports.attach('vp-1', second);
     await h.viewer.setViewportSeries('vp-1', CT_TWO_STACKS);
-    second.dispatchEvent(new Event('pointerdown'));
-    await h.viewer.commands.run('layout.set', { layout: '2x2' }, { viewportId: 'vp-0' });
-    expect(h.viewer.getState().viewports[2]?.seriesInstanceUID).toBe(CT);
+    h.viewer.viewports.setActive('vp-0');
+    await h.viewer.commands.run('layout.set', { layout: '2x2' }, { viewportId: 'vp-1' });
+    expect(h.viewer.getState().viewports[2]?.seriesInstanceUID).toBe(CT_TWO_STACKS);
+  });
+
+  it('layout.set run for a viewport the layout does not have yet repeats the active one', async () => {
+    const h = harness();
+    h.viewer.viewports.attach('vp-0', h.element);
+    await h.viewer.loadStudy(STUDY);
+    await h.viewer.setViewportSeries('vp-0', CT);
+    await h.viewer.commands.run('layout.set', { layout: '1x2' }, { viewportId: 'vp-1' });
+    expect(h.viewer.getState().layout).toBe('1x2');
+    expect(h.viewer.getState().viewports[1]?.seriesInstanceUID).toBe(CT);
   });
 
   it('refuses a layout that does not exist, without running it', async () => {

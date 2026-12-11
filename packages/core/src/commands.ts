@@ -148,11 +148,16 @@ function builtins(): Readonly<Record<string, Command>> {
     },
     'layout.set': {
       // A person who picks a bigger layout expects pictures in it, not empty boxes.
-      run: ({ viewer, viewportId }, args) =>
-        viewer.setLayout(parse(layoutArgs, 'layout.set', args).layout, {
+      // The new viewports repeat the viewport the command is run for; one the layout does not have
+      // yet (a toolbar bound to vp-1 in 1x1) has nothing to repeat, so the active one is used.
+      run: ({ viewer, viewportId }, args) => {
+        const { layout } = parse(layoutArgs, 'layout.set', args);
+        const inLayout = viewer.getState().viewports.some((viewport) => viewport.id === viewportId);
+        return viewer.setLayout(layout, {
           repeatSeries: true,
-          repeatFrom: viewportId,
-        }),
+          ...(inLayout ? { repeatFrom: viewportId } : {}),
+        });
+      },
       pressed: ({ viewer }, args) =>
         viewer.getState().layout === parse(layoutArgs, 'layout.set', args).layout,
       // Changing the layout needs no series.
