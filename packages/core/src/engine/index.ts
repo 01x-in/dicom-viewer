@@ -48,6 +48,7 @@ import { isFrameLoaded, watchFrameCache } from './frames';
 import { resizeViewports } from './resize';
 import { readSegmentationHeader } from './segmentation-header';
 import { readReportReferences, readStructuredReport } from './sr';
+import { writeStructuredReport } from './sr-write';
 import { trackMeasurements, type StackMeasurements } from './measurements';
 import { attachStackTools, attachVolumeTools, type StackTools } from './tools';
 import {
@@ -802,6 +803,19 @@ export async function createEngine(options: EngineOptions): Promise<RenderingPor
             ]),
           ),
         );
+      } finally {
+        releaseImages(imageIds);
+      }
+    },
+    async writeReport(input): Promise<ArrayBuffer> {
+      // The writer turns patient millimetres into pixels with what Cornerstone knows about each
+      // image, and the measurements may be on series no stack shows. Tell it, for the images
+      // nobody has, and hold the images only while the report is written.
+      await ensureRegistered(input.instances);
+      const imageIds = input.instances.map((instance) => instance.imageId);
+      claimImages(imageIds);
+      try {
+        return writeStructuredReport(input);
       } finally {
         releaseImages(imageIds);
       }
