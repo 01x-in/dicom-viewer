@@ -151,7 +151,9 @@ export interface SetLayoutOptions {
   readonly repeatSeries?: boolean;
   /**
    * With `repeatSeries`, the viewport whose series is repeated, instead of the active one: a toolbar
-   * bound to one viewport names it. It must be in the current layout, or the call rejects.
+   * bound to one viewport names it. One of `vp-0` to `vp-3`, or the call rejects with a
+   * `RangeError`. If it is not in the layout when the change runs (a toolbar bound to `vp-1` in
+   * `1x1`, or a layout queued before took it away), the active viewport is repeated.
    */
   readonly repeatFrom?: string;
 }
@@ -1370,30 +1372,33 @@ export function createViewerCore(
     try {
       assertAlive();
       assertLayout(layout);
+      const { repeatFrom } = layoutOptions;
+      if (repeatFrom !== undefined && !layoutViewportIds('2x2').includes(repeatFrom)) {
+        throw new RangeError(`There is no viewport ${repeatFrom}. The viewports are vp-0 to vp-3.`);
+      }
     } catch (error) {
       return Promise.reject(toError(error));
     }
     return enqueue(() =>
-      applyLayoutNow(
-        layout,
-        layoutOptions.repeatSeries === true,
-        layoutOptions.repeatFrom ?? activeViewport,
-      ),
+      applyLayoutNow(layout, layoutOptions.repeatSeries === true, layoutOptions.repeatFrom),
     );
   }
 
   /**
    * Changes the layout, and with `repeatSeries` fills the viewports it adds with the series of
-   * `repeatFrom` (the active viewport unless named). Runs inside the queue.
+   * `repeatFrom`, or of the active viewport when it is not named or not in the layout now. Runs
+   * inside the queue, so the source is decided after every change queued before it.
    */
   async function applyLayoutNow(
     layout: LayoutId,
     repeatSeries = false,
-    repeatFrom: string = activeViewport,
+    repeatFrom?: string,
   ): Promise<void> {
     const before = new Set(store.getState().viewports.map((viewport) => viewport.id));
-    // Checked before anything changes, so a viewport that is not there leaves the layout as it was.
-    const source = repeatSeries ? requireViewport(repeatFrom) : undefined;
+    const source = repeatSeries
+      ? ((repeatFrom === undefined ? undefined : viewportState(repeatFrom)) ??
+        viewportState(activeViewport))
+      : undefined;
     store.update((state) => {
       if (state.layout === layout) return {};
       return { layout, viewports: fitToLayout(state.viewports, layout) };

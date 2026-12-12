@@ -97,6 +97,20 @@ describe('viewer.commands', () => {
     expect(h.viewer.getState().viewports[1]?.seriesInstanceUID).toBe(CT);
   });
 
+  it('layout.set still works when a layout queued before it takes its viewport away', async () => {
+    const h = harness();
+    h.viewer.viewports.attach('vp-0', h.element);
+    await h.viewer.loadStudy(STUDY);
+    await h.viewer.setViewportSeries('vp-0', CT);
+    await h.viewer.setLayout('1x2');
+    await h.viewer.setViewportSeries('vp-1', CT_TWO_STACKS);
+    const shrink = h.viewer.setLayout('1x1');
+    const grow = h.viewer.commands.run('layout.set', { layout: '2x2' }, { viewportId: 'vp-1' });
+    await Promise.all([shrink, grow]);
+    expect(h.viewer.getState().layout).toBe('2x2');
+    expect(h.viewer.getState().viewports[3]?.seriesInstanceUID).toBe(CT);
+  });
+
   it('refuses a layout that does not exist, without running it', async () => {
     const { viewer } = harness();
     await expect(viewer.commands.run('layout.set', { layout: '3x3' })).rejects.toThrow(RangeError);

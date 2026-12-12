@@ -130,13 +130,38 @@ describe('setLayout', () => {
       expect(h.viewer.getState().viewports[2]?.seriesInstanceUID).toBe(CT_TWO_STACKS);
     });
 
-    it('rejects a repeatFrom only the new layout has, and changes nothing', async () => {
+    it('repeats the active viewport when repeatFrom is only in the new layout', async () => {
+      const h = harness();
+      await ready(h);
+      await h.viewer.setViewportSeries('vp-0', CT);
+      await h.viewer.setLayout('2x2', { repeatSeries: true, repeatFrom: 'vp-1' });
+      expect(h.viewer.getState().viewports.map((viewport) => viewport.seriesInstanceUID)).toEqual([
+        CT,
+        CT,
+        CT,
+        CT,
+      ]);
+    });
+
+    it('decides the source when the change runs, after a layout queued before it', async () => {
+      const h = harness();
+      await ready(h);
+      await h.viewer.setViewportSeries('vp-0', CT);
+      await h.viewer.setLayout('1x2');
+      await h.viewer.setViewportSeries('vp-1', CT_TWO_STACKS);
+      const shrink = h.viewer.setLayout('1x1');
+      const grow = h.viewer.setLayout('2x2', { repeatSeries: true, repeatFrom: 'vp-1' });
+      await Promise.all([shrink, grow]);
+      expect(h.viewer.getState().viewports[3]?.seriesInstanceUID).toBe(CT);
+    });
+
+    it('rejects a repeatFrom that is no viewport of any layout, and changes nothing', async () => {
       const h = harness();
       await ready(h);
       await h.viewer.setViewportSeries('vp-0', CT);
       await expect(
-        h.viewer.setLayout('2x2', { repeatSeries: true, repeatFrom: 'vp-1' }),
-      ).rejects.toThrow('vp-1');
+        h.viewer.setLayout('1x2', { repeatSeries: true, repeatFrom: 'vp-9' }),
+      ).rejects.toThrow(RangeError);
       expect(h.viewer.getState().layout).toBe('1x1');
     });
 
