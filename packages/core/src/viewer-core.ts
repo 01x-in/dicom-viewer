@@ -142,6 +142,22 @@ export interface ViewerStatePatch {
   readonly viewports?: readonly ViewportStateV1[];
 }
 
+export interface SetLayoutOptions {
+  /**
+   * Show the series (and stack) of the active viewport in each viewport the layout adds, as slices,
+   * so a bigger layout is not empty. Viewports the layouts share keep what they show. Default
+   * `false`. The shell's layout menu and the `layout.set` command set it.
+   */
+  readonly repeatSeries?: boolean;
+  /**
+   * With `repeatSeries`, the viewport whose series is repeated, instead of the active one: a toolbar
+   * bound to one viewport names it. One of `vp-0` to `vp-3`, or the call rejects with a
+   * `RangeError`. If it is not in the layout when the change runs (a toolbar bound to `vp-1` in
+   * `1x1`, or a layout queued before took it away), the active viewport is repeated.
+   */
+  readonly repeatFrom?: string;
+}
+
 export interface SetViewportSeriesOptions {
   /** Which stack of the series, when it splits into several. Default 0. */
   readonly stackIndex?: number;
@@ -327,9 +343,10 @@ export interface Viewer {
    * Changes the layout: `1x1`, `1x2` (a row of two), `2x2`, or `1+3` (one large, three small). A
    * viewport that the new layout also has (`vp-0` always) keeps what it shows; new ones start empty;
    * the others stop drawing and are dropped from the state, so going back to a bigger layout shows
-   * them empty. Rejects with a `RangeError` for any other value.
+   * them empty (with `repeatSeries`, the new ones show the active viewport's series instead). Rejects
+   * with a `RangeError` for any other value.
    */
-  setLayout(layout: LayoutId): Promise<void>;
+  setLayout(layout: LayoutId, options?: SetLayoutOptions): Promise<void>;
   /**
    * Shows a series in the three planes and as slices: a 2x2 layout with the axial plane in `vp-0`,
    * the sagittal in `vp-1`, the coronal in `vp-2`, and the slices as they were acquired in `vp-3`.
@@ -1351,26 +1368,53 @@ export function createViewerCore(
     if (viewportState(activeViewport) === undefined) makeActive('vp-0');
   }
 
-  function setLayout(layout: LayoutId): Promise<void> {
+  function setLayout(layout: LayoutId, layoutOptions: SetLayoutOptions = {}): Promise<void> {
     try {
       assertAlive();
       assertLayout(layout);
+      const { repeatFrom } = layoutOptions;
+      if (repeatFrom !== undefined && !layoutViewportIds('2x2').includes(repeatFrom)) {
+        throw new RangeError(`There is no viewport ${repeatFrom}. The viewports are vp-0 to vp-3.`);
+      }
     } catch (error) {
       return Promise.reject(toError(error));
     }
-    return enqueue(() => {
-      applyLayoutNow(layout);
-      return Promise.resolve();
-    });
+    return enqueue(() =>
+      applyLayoutNow(layout, layoutOptions.repeatSeries === true, layoutOptions.repeatFrom),
+    );
   }
 
-  /** Changes the layout. Runs inside the queue. */
-  function applyLayoutNow(layout: LayoutId): void {
+  /**
+   * Changes the layout, and with `repeatSeries` fills the viewports it adds with the series of
+   * `repeatFrom`, or of the active viewport when it is not named or not in the layout now. Runs
+   * inside the queue, so the source is decided after every change queued before it.
+   */
+  async function applyLayoutNow(
+    layout: LayoutId,
+    repeatSeries = false,
+    repeatFrom?: string,
+  ): Promise<void> {
+    const before = new Set(store.getState().viewports.map((viewport) => viewport.id));
+    const source = repeatSeries
+      ? ((repeatFrom === undefined ? undefined : viewportState(repeatFrom)) ??
+        viewportState(activeViewport))
+      : undefined;
     store.update((state) => {
       if (state.layout === layout) return {};
       return { layout, viewports: fitToLayout(state.viewports, layout) };
     }, 'api');
     dropRemovedViewports();
+    const seriesInstanceUID = source?.seriesInstanceUID;
+    if (!repeatSeries || seriesInstanceUID === undefined) return;
+    const added = store
+      .getState()
+      .viewports.filter((viewport) => !before.has(viewport.id))
+      .map((viewport) => viewport.id);
+    for (const id of added) {
+      updateViewport(id, { seriesInstanceUID, stackIndex: source?.stackIndex }, 'api');
+      // Draws now if the viewport already has an element; otherwise attaching it draws.
+      await syncViewport(id);
+    }
   }
 
   const MPR_VIEWPORTS: readonly (readonly [string, MprOrientation | undefined])[] = [
@@ -1405,7 +1449,7 @@ export function createViewerCore(
       const stackIndex =
         mprOptions.stackIndex ??
         (source?.seriesInstanceUID === seriesInstanceUID ? source.stackIndex : undefined);
-      applyLayoutNow('2x2');
+      await applyLayoutNow('2x2');
       makeActive('vp-0');
       for (const [viewportId, orientation] of MPR_VIEWPORTS) {
         await applySeries(viewportId, seriesInstanceUID, {
@@ -1489,7 +1533,7 @@ export function createViewerCore(
   /** Sets the layout and puts each assigned series in its viewport. Runs inside the queue. */
   async function hangNow(match: HangingMatch): Promise<void> {
     {
-      applyLayoutNow(match.protocol.layout);
+      await applyLayoutNow(match.protocol.layout);
       for (const id of layoutViewportIds(match.protocol.layout)) {
         const assigned = match.assignments.find((entry) => entry.viewportId === id);
         if (assigned === undefined) {

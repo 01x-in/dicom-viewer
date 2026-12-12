@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { CT, STUDY } from './testing/fakes';
+import { CT, CT_TWO_STACKS, STUDY } from './testing/fakes';
 import { destroyViewersAfterEach, harness, type Harness } from './testing/harness';
 
 destroyViewersAfterEach();
@@ -62,6 +62,53 @@ describe('viewer.commands', () => {
     expect(h.viewer.commands.pressed('layout.set', { layout: '1x1' })).toBe(false);
     // Changing the layout needs no series.
     expect(h.viewer.commands.enabled('layout.set', { layout: '1x1' })).toBe(true);
+  });
+
+  it('layout.set shows the active series in the viewports it adds, as a button should', async () => {
+    const h = harness();
+    h.viewer.viewports.attach('vp-0', h.element);
+    await h.viewer.loadStudy(STUDY);
+    await h.viewer.setViewportSeries('vp-0', CT);
+    await h.viewer.commands.run('layout.set', { layout: '1x2' });
+    expect(h.viewer.getState().viewports[1]).toMatchObject({ id: 'vp-1', seriesInstanceUID: CT });
+  });
+
+  it('layout.set repeats the viewport it is run for, not the active one', async () => {
+    const h = harness();
+    h.viewer.viewports.attach('vp-0', h.element);
+    await h.viewer.loadStudy(STUDY);
+    await h.viewer.setViewportSeries('vp-0', CT);
+    await h.viewer.setLayout('1x2');
+    const second = document.createElement('div');
+    h.viewer.viewports.attach('vp-1', second);
+    await h.viewer.setViewportSeries('vp-1', CT_TWO_STACKS);
+    h.viewer.viewports.setActive('vp-0');
+    await h.viewer.commands.run('layout.set', { layout: '2x2' }, { viewportId: 'vp-1' });
+    expect(h.viewer.getState().viewports[2]?.seriesInstanceUID).toBe(CT_TWO_STACKS);
+  });
+
+  it('layout.set run for a viewport the layout does not have yet repeats the active one', async () => {
+    const h = harness();
+    h.viewer.viewports.attach('vp-0', h.element);
+    await h.viewer.loadStudy(STUDY);
+    await h.viewer.setViewportSeries('vp-0', CT);
+    await h.viewer.commands.run('layout.set', { layout: '1x2' }, { viewportId: 'vp-1' });
+    expect(h.viewer.getState().layout).toBe('1x2');
+    expect(h.viewer.getState().viewports[1]?.seriesInstanceUID).toBe(CT);
+  });
+
+  it('layout.set still works when a layout queued before it takes its viewport away', async () => {
+    const h = harness();
+    h.viewer.viewports.attach('vp-0', h.element);
+    await h.viewer.loadStudy(STUDY);
+    await h.viewer.setViewportSeries('vp-0', CT);
+    await h.viewer.setLayout('1x2');
+    await h.viewer.setViewportSeries('vp-1', CT_TWO_STACKS);
+    const shrink = h.viewer.setLayout('1x1');
+    const grow = h.viewer.commands.run('layout.set', { layout: '2x2' }, { viewportId: 'vp-1' });
+    await Promise.all([shrink, grow]);
+    expect(h.viewer.getState().layout).toBe('2x2');
+    expect(h.viewer.getState().viewports[3]?.seriesInstanceUID).toBe(CT);
   });
 
   it('refuses a layout that does not exist, without running it', async () => {
