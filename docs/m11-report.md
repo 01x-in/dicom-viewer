@@ -25,13 +25,13 @@ Spec: [specs/sr-export.md](specs/sr-export.md). Decisions: [ADR 0014](adr/0014-s
 
 | Budget | Size | Limit |
 |---|---|---|
-| core: viewer chunk | 27.51 kB | 28 kB (was 27) |
+| core: viewer chunk | 28.57 kB | 29 kB (was 27) |
 | core: engine chunk (lazy) | 804.06 kB | 880 kB |
 | core: PDF chunk (lazy) | 2.01 kB | 2 kB (unchanged) |
 | elements: viewer element chunk | 28.64 kB | 29 kB (was 27) |
 | core/testing | 4.02 kB | 4.5 kB (was 4) |
 
-The writer is in the engine chunk already, through the reader, so the engine chunk grew by the mending step only. Three limits were raised, and the pull request says why: the viewer chunk and the panel carry the text renderer, the menu, the selection controls and the new messages, and `core/testing` carries the fake writer and the multi-frame fakes of M12.
+The writer is in the engine chunk already, through the reader, so the engine chunk grew by the mending step only. Three limits were raised, and the pull request says why: the viewer chunk and the panel carry the text renderer, the menu, the selection controls and the new messages, and `core/testing` carries the fake writer and the multi-frame fakes of M12. The viewer chunk is 28.57 kB after `main` was merged in again: part of its growth since M11's own 27.51 kB is `main`'s (`viewer.progress`, series progress, resize), not the SR export.
 
 ## What running it found
 
