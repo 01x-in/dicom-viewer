@@ -107,6 +107,7 @@ export class DvSeriesBrowserElement extends LitElement {
         color: var(--dv-color-text-muted, #a7b0be);
       }
       .thumb {
+        position: relative;
         flex: none;
         width: 3.5rem;
         height: 3.5rem;
@@ -122,6 +123,37 @@ export class DvSeriesBrowserElement extends LitElement {
         width: 100%;
         height: 100%;
         object-fit: contain;
+      }
+      /* A thin bar along the bottom of a thumbnail that is still being drawn: it only says "wait", it is not a percentage. */
+      .loading-bar {
+        position: absolute;
+        inset: auto 0 0 0;
+        height: 3px;
+        overflow: hidden;
+        background: color-mix(in srgb, var(--dv-color-accent, #5aa9ff) 25%, transparent);
+      }
+      .loading-bar::after {
+        content: '';
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 40%;
+        background: var(--dv-color-accent, #5aa9ff);
+        animation: dv-loading-bar 1.1s ease-in-out infinite;
+      }
+      @keyframes dv-loading-bar {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(250%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .loading-bar::after {
+          animation: none;
+          width: 100%;
+          opacity: 0.6;
+        }
       }
       .title {
         font-weight: 600;
@@ -336,6 +368,7 @@ export class DvSeriesBrowserElement extends LitElement {
       tabindex=${position === this.#rovingIndex ? 0 : -1}
       aria-selected=${selected ? 'true' : 'false'}
       aria-disabled=${displayable ? nothing : 'true'}
+      aria-busy=${thumbnail?.state === 'loading' ? 'true' : nothing}
       aria-label=${`${title}, ${detail}`}
       draggable=${displayable ? 'true' : 'false'}
       @dragstart=${(event: DragEvent): void => {
@@ -358,6 +391,7 @@ export class DvSeriesBrowserElement extends LitElement {
             ? html`<img src=${thumbnail.url} alt="" width="56" height="56" />`
             : html`<span>${summary.modality}</span>`
         }
+        ${thumbnail?.state === 'loading' ? html`<span class="loading-bar"></span>` : nothing}
       </span>
       <span>
         <span class="title" part="series-title">${title}</span><br />

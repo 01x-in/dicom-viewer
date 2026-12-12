@@ -147,7 +147,14 @@ function builtins(): Readonly<Record<string, Command>> {
       keyMatcher: () => (action) => action.type === 'cine',
     },
     'layout.set': {
-      run: ({ viewer }, args) => viewer.setLayout(parse(layoutArgs, 'layout.set', args).layout),
+      // A person who picks a bigger layout expects pictures in it, not empty boxes.
+      // The new viewports repeat the viewport the command is run for. setLayout decides in the
+      // queue whether it is still in the layout, and repeats the active one if not.
+      run: ({ viewer, viewportId }, args) =>
+        viewer.setLayout(parse(layoutArgs, 'layout.set', args).layout, {
+          repeatSeries: true,
+          repeatFrom: viewportId,
+        }),
       pressed: ({ viewer }, args) =>
         viewer.getState().layout === parse(layoutArgs, 'layout.set', args).layout,
       // Changing the layout needs no series.

@@ -43,6 +43,7 @@
         "type": "command",
         "id": "fullscreen",
         "label": "Full Screen",
+        "icon": "fullscreen",
         "command": "host.fullscreen"
       },
       {

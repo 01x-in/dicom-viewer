@@ -48,11 +48,18 @@ export interface Watched {
   close(): Promise<void>;
 }
 
-export async function watch(browser: Browser, trackGl = false): Promise<Watched> {
+export async function watch(
+  browser: Browser,
+  trackGl = false,
+  deviceScaleFactor = 1,
+): Promise<Watched> {
   const failures: string[] = [];
   const workerUrls: string[] = [];
   const expected = new Set<number>();
-  const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  const context = await browser.newContext({
+    viewport: { width: 1000, height: 700 },
+    deviceScaleFactor,
+  });
   const page = await context.newPage();
   if (trackGl) {
     // Remember every WebGL context so a leak shows up as one that is still alive after the viewers are gone.

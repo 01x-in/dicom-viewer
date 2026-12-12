@@ -3,7 +3,7 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-sans/400.css';
 import '@fontsource/ibm-plex-sans/600.css';
 import './style.css';
-import { DvViewerElement } from '@01x/dicom-viewer-elements';
+import { DEFAULT_TOOLBAR, DvViewerElement, type ToolbarItem } from '@01x/dicom-viewer-elements';
 import '@01x/dicom-viewer-elements/define';
 
 // The public sample server of the OHIF viewer demo (viewer.ohif.org) and one CT study on it. The
@@ -60,6 +60,23 @@ function startDemo(): void {
   };
   applyPanels();
   narrow.addEventListener('change', applyPanels);
+
+  // The built-in toolbar, and a button at the end that shows the viewer full screen (and leaves it).
+  // A browser that cannot show an element full screen (an iPhone) gets no button.
+  if (document.fullscreenEnabled) {
+    const fullScreen: ToolbarItem = {
+      type: 'action',
+      id: 'fullscreen',
+      label: 'Full screen',
+      icon: 'fullscreen',
+      enabled: () => true,
+      run: () =>
+        document.fullscreenElement === null
+          ? viewer.requestFullscreen()
+          : document.exitFullscreen(),
+    };
+    viewer.toolbarItems = [...DEFAULT_TOOLBAR, { type: 'separator' }, fullScreen];
+  }
 
   setStatus('Loading a CT study from the public server…', 'loading');
   viewer.wadoRoot = DEMO_WADO_ROOT;

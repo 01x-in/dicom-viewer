@@ -41,6 +41,7 @@ export interface ViewerHandle {
           readonly imageCount: number;
           readonly mpr: { requested: string; mode: string; reason?: string } | undefined;
           setWindow(center: number, width: number): Promise<void>;
+          setZoom(zoom: number): Promise<void>;
         }
       | undefined;
     readonly active: string;
@@ -49,6 +50,11 @@ export interface ViewerHandle {
   setLayout(layout: string): Promise<void>;
   thumbnails: {
     get(seriesInstanceUID: string, options?: { size?: number }): Promise<string | undefined>;
+  };
+  progress: {
+    get(
+      seriesInstanceUID: string,
+    ): { seriesInstanceUID: string; loaded: number; total: number } | undefined;
   };
   tools: { setActive(tool: string): Promise<void>; getActive(): string };
   setViewportSeries(
@@ -108,6 +114,10 @@ export interface ViewerHandle {
       viewportId: string;
     }>;
   };
+  on(
+    event: 'series:progress',
+    handler: (change: { seriesInstanceUID: string; loaded: number; total: number }) => void,
+  ): () => void;
   on(event: string, handler: (payload: { origin?: string }) => void): () => void;
 }
 

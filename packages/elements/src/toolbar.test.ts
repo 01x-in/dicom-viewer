@@ -642,6 +642,21 @@ describe('the viewport the toolbar acts on', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fake.viewer.getState().viewports[0]?.invert).toBe(true);
   });
+
+  it('still changes the layout when the viewport it names is not in the layout yet', async () => {
+    const { toolbar, fake } = await mount();
+    toolbar.viewportId = 'vp-1';
+    await toolbar.updateComplete;
+    const shown = fake.viewer.getState().viewports[0]?.seriesInstanceUID;
+    expect(shown).toBeDefined();
+    button(toolbar, '[data-menu-id="layout"]').click();
+    await toolbar.updateComplete;
+    button(toolbar, '[data-action="layout-1x2"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fake.viewer.getState().layout).toBe('1x2');
+    // Nothing to copy from vp-1 before it existed, so the active viewport's series is repeated.
+    expect(fake.viewer.getState().viewports[1]?.seriesInstanceUID).toBe(shown);
+  });
 });
 
 describe('a menu with an awkward id', () => {

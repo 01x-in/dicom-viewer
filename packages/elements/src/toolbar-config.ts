@@ -175,12 +175,13 @@ const LAYOUT: MenuItem = {
   id: 'layout',
   label: 'Layout',
   icon: 'layout',
-  items: ({ viewer }) => [
+  items: ({ viewer, viewportId }) => [
     ...LAYOUTS.map((layout) => ({
       id: `layout-${layout}`,
       label: LAYOUT_LABELS[layout],
       enabled: () => true,
-      run: () => viewer.setLayout(layout),
+      // The command repeats the viewport this toolbar acts on (which a page may name) in the new viewports.
+      run: () => viewer.commands.run('layout.set', { layout }, { viewportId }),
       // A 2x2 of planes is the last entry, not this one.
       pressed: () =>
         viewer.getState().layout === layout && viewer.commands.pressed('mpr.show') !== true,

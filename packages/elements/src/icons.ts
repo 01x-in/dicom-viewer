@@ -37,7 +37,9 @@ export type IconName =
   | 'highlight'
   | 'close'
   | 'warning'
-  | 'check';
+  | 'check'
+  | 'fullscreen'
+  | 'fullscreen-exit';
 
 /** The inside of each picture, written here and nowhere else: never from a file or a host. */
 const SHAPES: Readonly<Record<IconName, string>> = {
@@ -72,6 +74,8 @@ const SHAPES: Readonly<Record<IconName, string>> = {
   close: `<path d="M6 6l12 12M18 6 6 18"/>`,
   warning: `<path d="M12 3 2 20h20z"/><path d="M12 10v5M12 17.5v.5"/>`,
   check: `<path d="m5 12 5 5 9-10"/>`,
+  fullscreen: `<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>`,
+  'fullscreen-exit': `<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>`,
 };
 
 export function isIconName(value: unknown): value is IconName {

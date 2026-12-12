@@ -67,8 +67,15 @@ import {
 } from './overlay';
 import { assertCineFps, type CineApi, type CineController, cineRateOf, createCine } from './cine';
 import { clampZoom, desiredView, sameWindow, sameZoom, viewChanges } from './view';
+import {
+  createSeriesProgress,
+  type ProgressApi,
+  type SeriesProgress,
+  type Tracking,
+} from './series-progress';
 import { createThumbnails, type ThumbnailsApi } from './thumbnails';
 import { createUiRegistry, type PanelDefinition, type UiApi } from './ui';
+import { createResizeWatcher } from './viewport-resize';
 import {
   createMeasurementsRegistry,
   type MeasurementEvents,
@@ -84,6 +91,11 @@ import {
 
 export interface ViewerEvents extends MeasurementEvents, SegmentationEvents {
   'study:loaded': { readonly study: StudyData };
+  /**
+   * The number of frames loaded for a series, or its total, changed. Said at most once per turn of
+   * the event loop for a series, however many frames arrived in it.
+   */
+  'series:progress': SeriesProgress;
   'viewport:image': {
     readonly viewportId: string;
     readonly imageIndex: number;
@@ -124,7 +136,10 @@ export interface ViewerEvents extends MeasurementEvents, SegmentationEvents {
   };
   /** A layer was put on, or taken off: what is in force now. */
   'config:changed': { readonly config: ResolvedViewerConfig };
-  /** A failure that no call is waiting for, such as restoring `initialState` once an element is attached. */
+  /**
+   * A failure that no call is waiting for, such as restoring `initialState` once an element is
+   * attached, or redrawing a viewport after its element changed size (both are `attach`).
+   */
   error: {
     readonly error: Error;
     readonly context: 'attach' | 'cine' | 'keyboard' | 'measurement' | 'segmentation';
@@ -137,6 +152,22 @@ export interface ViewerStatePatch {
   /** Changes which viewports there are. Those the new layout keeps stay as they are; new ones start empty. */
   readonly layout?: LayoutId;
   readonly viewports?: readonly ViewportStateV1[];
+}
+
+export interface SetLayoutOptions {
+  /**
+   * Show the series (and stack) of the active viewport in each viewport the layout adds, as slices,
+   * so a bigger layout is not empty. Viewports the layouts share keep what they show. Default
+   * `false`. The shell's layout menu and the `layout.set` command set it.
+   */
+  readonly repeatSeries?: boolean;
+  /**
+   * With `repeatSeries`, the viewport whose series is repeated, instead of the active one: a toolbar
+   * bound to one viewport names it. One of `vp-0` to `vp-3`, or the call rejects with a
+   * `RangeError`. If it is not in the layout when the change runs (a toolbar bound to `vp-1` in
+   * `1x1`, or a layout queued before took it away), the active viewport is repeated.
+   */
+  readonly repeatFrom?: string;
 }
 
 export interface SetViewportSeriesOptions {
@@ -296,6 +327,8 @@ export interface Viewer {
   readonly tools: ToolsApi;
   /** Small pictures of the series of the current study. */
   readonly thumbnails: ThumbnailsApi;
+  /** How many frames of each series that was shown are loaded. */
+  readonly progress: ProgressApi;
   /** Side panels for the styled shell, and for a host that draws its own. */
   readonly ui: UiApi;
   /** What people measure: length, bidirectional, ellipse, rectangle, probe, and angle. */
@@ -324,9 +357,10 @@ export interface Viewer {
    * Changes the layout: `1x1`, `1x2` (a row of two), `2x2`, or `1+3` (one large, three small). A
    * viewport that the new layout also has (`vp-0` always) keeps what it shows; new ones start empty;
    * the others stop drawing and are dropped from the state, so going back to a bigger layout shows
-   * them empty. Rejects with a `RangeError` for any other value.
+   * them empty (with `repeatSeries`, the new ones show the active viewport's series instead). Rejects
+   * with a `RangeError` for any other value.
    */
-  setLayout(layout: LayoutId): Promise<void>;
+  setLayout(layout: LayoutId, options?: SetLayoutOptions): Promise<void>;
   /**
    * Shows a series in the three planes and as slices: a 2x2 layout with the axial plane in `vp-0`,
    * the sagittal in `vp-1`, the coronal in `vp-2`, and the slices as they were acquired in `vp-3`.
@@ -603,6 +637,9 @@ export function createViewerCore(
       return picture;
     },
   });
+  const progress = createSeriesProgress((change) => {
+    events.emit('series:progress', change);
+  });
   const runtimes = new Map<string, Runtime>();
   let activeViewport = 'vp-0';
   const maxVolumeBytes = resolveMaxCacheBytes(options.memory?.maxCacheBytes);
@@ -728,6 +765,24 @@ export function createViewerCore(
     queue = run.then(noop, noop);
     return run;
   }
+
+  /**
+   * Redraws the viewports at the size of their elements when an element changes size (a side panel
+   * collapses, the window resizes, a hidden tab is shown). It goes through the queue, so it runs
+   * after a render that is already in flight, and a render that comes later reads the size as it is.
+   */
+  const resizeWatcher = createResizeWatcher(() => {
+    enqueue(async () => {
+      // An engine that failed to start has no viewports, and `ready` has already said so.
+      const port = await portPromise.then(
+        (made) => made,
+        () => undefined,
+      );
+      port?.resize();
+    }).catch((error: unknown) => {
+      if (!destroyed) events.emit('error', { error: toError(error), context: 'attach' });
+    });
+  });
 
   function viewportState(id: string): ViewportStateV1 | undefined {
     return store.getState().viewports.find((viewport) => viewport.id === id);
@@ -1007,6 +1062,7 @@ export function createViewerCore(
     }
 
     teardown(runtime);
+    let tracking: Tracking | undefined;
     try {
       const series = await getSeries(studyInstanceUID, seriesInstanceUID);
       assertAlive();
@@ -1019,10 +1075,15 @@ export function createViewerCore(
         );
       }
       const port = await portPromise;
+      // Before the first frame is asked for, so the count starts from zero and goes up. Taken back
+      // when nothing is drawn, so a series that never showed is not counted.
+      // Held back, so a render that fails leaves nothing in the events.
+      tracking = progress.track(port, seriesInstanceUID, stack.imageIds, { hold: true });
       const drawn = await drawPlane(port, element, stack, seriesInstanceUID, desired);
       const { port: stackPort, mpr, volumeKey } = drawn;
       if (destroyed || runtime.element !== element) {
         // Detached or destroyed while the render was in flight.
+        tracking.undo();
         stackPort.destroy();
         releaseVolume(volumeKey);
         return;
@@ -1084,7 +1145,10 @@ export function createViewerCore(
       // The state describes what is on screen: the stack and the slice that are showing now.
       reportImage(runtime, next, stackPort.getImageIndex(), origin, { stackIndex: stack.index });
       applyView(runtime, viewportState(id) ?? desired, origin);
+      tracking.keep();
     } catch (error) {
+      // Nothing is on screen: the series is not counted for this viewport.
+      tracking?.undo();
       // A viewport that failed shows nothing, and the state must not claim otherwise.
       teardown(runtime);
       if (!destroyed) {
@@ -1331,26 +1395,53 @@ export function createViewerCore(
     if (viewportState(activeViewport) === undefined) makeActive('vp-0');
   }
 
-  function setLayout(layout: LayoutId): Promise<void> {
+  function setLayout(layout: LayoutId, layoutOptions: SetLayoutOptions = {}): Promise<void> {
     try {
       assertAlive();
       assertLayout(layout);
+      const { repeatFrom } = layoutOptions;
+      if (repeatFrom !== undefined && !layoutViewportIds('2x2').includes(repeatFrom)) {
+        throw new RangeError(`There is no viewport ${repeatFrom}. The viewports are vp-0 to vp-3.`);
+      }
     } catch (error) {
       return Promise.reject(toError(error));
     }
-    return enqueue(() => {
-      applyLayoutNow(layout);
-      return Promise.resolve();
-    });
+    return enqueue(() =>
+      applyLayoutNow(layout, layoutOptions.repeatSeries === true, layoutOptions.repeatFrom),
+    );
   }
 
-  /** Changes the layout. Runs inside the queue. */
-  function applyLayoutNow(layout: LayoutId): void {
+  /**
+   * Changes the layout, and with `repeatSeries` fills the viewports it adds with the series of
+   * `repeatFrom`, or of the active viewport when it is not named or not in the layout now. Runs
+   * inside the queue, so the source is decided after every change queued before it.
+   */
+  async function applyLayoutNow(
+    layout: LayoutId,
+    repeatSeries = false,
+    repeatFrom?: string,
+  ): Promise<void> {
+    const before = new Set(store.getState().viewports.map((viewport) => viewport.id));
+    const source = repeatSeries
+      ? ((repeatFrom === undefined ? undefined : viewportState(repeatFrom)) ??
+        viewportState(activeViewport))
+      : undefined;
     store.update((state) => {
       if (state.layout === layout) return {};
       return { layout, viewports: fitToLayout(state.viewports, layout) };
     }, 'api');
     dropRemovedViewports();
+    const seriesInstanceUID = source?.seriesInstanceUID;
+    if (!repeatSeries || seriesInstanceUID === undefined) return;
+    const added = store
+      .getState()
+      .viewports.filter((viewport) => !before.has(viewport.id))
+      .map((viewport) => viewport.id);
+    for (const id of added) {
+      updateViewport(id, { seriesInstanceUID, stackIndex: source?.stackIndex }, 'api');
+      // Draws now if the viewport already has an element; otherwise attaching it draws.
+      await syncViewport(id);
+    }
   }
 
   const MPR_VIEWPORTS: readonly (readonly [string, MprOrientation | undefined])[] = [
@@ -1385,7 +1476,7 @@ export function createViewerCore(
       const stackIndex =
         mprOptions.stackIndex ??
         (source?.seriesInstanceUID === seriesInstanceUID ? source.stackIndex : undefined);
-      applyLayoutNow('2x2');
+      await applyLayoutNow('2x2');
       makeActive('vp-0');
       for (const [viewportId, orientation] of MPR_VIEWPORTS) {
         await applySeries(viewportId, seriesInstanceUID, {
@@ -1469,7 +1560,7 @@ export function createViewerCore(
   /** Sets the layout and puts each assigned series in its viewport. Runs inside the queue. */
   async function hangNow(match: HangingMatch): Promise<void> {
     {
-      applyLayoutNow(match.protocol.layout);
+      await applyLayoutNow(match.protocol.layout);
       for (const id of layoutViewportIds(match.protocol.layout)) {
         const assigned = match.assignments.find((entry) => entry.viewportId === id);
         if (assigned === undefined) {
@@ -1525,6 +1616,7 @@ export function createViewerCore(
         segmentations.studyChanged();
         seriesCache.clear();
         thumbnails.clear();
+        progress.clear();
         store.update((state) => ({ studyInstanceUID, viewports: emptyViewports(state) }), 'api');
       }
       study = loaded;
@@ -1736,6 +1828,7 @@ export function createViewerCore(
         segmentations.studyChanged();
         seriesCache.clear();
         thumbnails.clear();
+        progress.clear();
       }
       // A patch that changes nothing announces nothing: a page that echoes the state it was given must not set off a round of changes.
       if (studyChanged || !sameViewState(current, candidate.state)) {
@@ -1961,6 +2054,7 @@ export function createViewerCore(
       runtime.stopKeys?.();
       runtime.stopActive?.();
       runtime.element = element;
+      resizeWatcher.observe(viewportId, element);
       runtime.stopKeys = listenForKeys(runtime, element);
       runtime.stopActive = listenForActive(runtime, element);
       runtime.api ??= apiFor(runtime);
@@ -1973,6 +2067,7 @@ export function createViewerCore(
       const runtime = runtimes.get(viewportId);
       if (runtime === undefined) return;
       runtimes.delete(viewportId);
+      resizeWatcher.unobserve(viewportId);
       runtime.stopKeys?.();
       runtime.stopKeys = undefined;
       runtime.stopActive?.();
@@ -2009,6 +2104,7 @@ export function createViewerCore(
     viewports,
     tools,
     thumbnails: thumbnails.api,
+    progress: progress.api,
     measurements: measurements.api,
     segmentations: segmentations.api,
     config: configApi,
@@ -2033,6 +2129,7 @@ export function createViewerCore(
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
+      resizeWatcher.disconnect();
       for (const runtime of runtimes.values()) {
         runtime.stopKeys?.();
         runtime.stopActive?.();
@@ -2046,6 +2143,7 @@ export function createViewerCore(
       // Whoever shows the panels is told they are gone, before the listeners are dropped.
       events.emit('ui:panels', { panels: [] });
       thumbnails.dispose();
+      progress.dispose();
       events.clear();
       // If the engine never started there is nothing to destroy; the failure reached `ready`.
       portPromise.then((port) => {

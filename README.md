@@ -48,6 +48,8 @@ The tests run in Chromium. The examples also pass in WebKit, the engine of Safar
 
 Every setup needs two things: a data source (where the images come from) and a study UID (which study to open). Give the viewer a box with a height, because it fills its parent.
 
+The viewer follows the size of its box. Collapse a side panel, resize the window, go to full screen, drag a splitter, or show the viewer after it was in a hidden tab, and every viewport redraws at its new size, with the slice, window, zoom, rotation, and flips it had. A picture that was fitted stays fitted, and a pan keeps the same part of the picture under the same part of the viewport. You do not need to call anything, and if your app used to detach and attach the viewports when their box changed, you can take that out. This holds for a viewport you attach yourself with `viewer.viewports.attach(id, element)` as well. It redraws once per animation frame however many sizes arrive, and does nothing while the box has no width or height.
+
 **Plain HTML**
 
 ```html
@@ -436,10 +438,19 @@ await viewer.segmentations.load(segSeries); // then setVisible, setSegmentColor,
 
 The state of the viewer (layout, and in each viewport the series, plane, slice, window, and zoom) is `viewer.getState()`, and `viewer.subscribe` and `viewer.on(...)` tell you when it changes. React and Vue take it as a controlled `state` prop (with `onStateChange` in React and `@state-change` in Vue): the viewer shows the state it is given, and a state that is the one it is in changes nothing.
 
+How many frames of a series are loaded is `viewer.progress.get(seriesInstanceUID)`, which gives `{ seriesInstanceUID, loaded, total }`, or `undefined` for a series that was not shown since the study was loaded. The event `series:progress` carries the same, at most once per turn for a series. It counts the frames in the image cache, so it goes down when a series leaves the screen, and a series shown with a prefetch radius smaller than itself stays below `total` until it is scrolled through (the default radius, 64, loads most series whole). A thumbnail's picture is not counted. The first event for a series comes once its stack is drawn, so a stack that could not be drawn says nothing. A `total` of 0 in the event means the series is not counted any more.
+
+```ts
+viewer.on('series:progress', ({ seriesInstanceUID, loaded, total }) => {
+  console.log(`${seriesInstanceUID}: ${loaded} of ${total} frames loaded`);
+});
+```
+
 ### Layouts, planes, and hanging protocols
 
 ```ts
 await viewer.setLayout('2x2'); // '1x1' | '1x2' | '2x2' | '1+3'; the viewports are vp-0 to vp-3
+await viewer.setLayout('1x2', { repeatSeries: true }); // new viewports show the active viewport's series
 await viewer.setViewportSeries('vp-1', seriesInstanceUID, { orientation: 'coronal' });
 await viewer.showMpr(); // axial, sagittal, coronal, and the slices, of the series on screen
 

@@ -44,6 +44,8 @@ import {
   trackSegmentations,
   type StackSegmentations,
 } from './segmentation';
+import { isFrameLoaded, watchFrameCache } from './frames';
+import { resizeViewports } from './resize';
 import { readSegmentationHeader } from './segmentation-header';
 import { readReportReferences, readStructuredReport } from './sr';
 import { writeStructuredReport } from './sr-write';
@@ -229,6 +231,11 @@ export async function createEngine(options: EngineOptions): Promise<RenderingPor
   const renderingEngineId = renderingEngine.id;
   let viewportCount = 0;
   let destroyed = false;
+  // True while resize() puts the cameras back: nothing is reported then, because what the person sees
+  // does not change, and the cameras pass through views that are not it.
+  let resizing = false;
+  // Who listens to the image cache, which is Cornerstone's and outlives this engine: given up on destroy().
+  const frameWatchers = new Set<() => void>();
   // Settles on destroy(), for the waits that would otherwise outlive the engine.
   let signalDestroyed: () => void = () => undefined;
   const destroyedSignal = new Promise<void>((resolve) => {
@@ -409,6 +416,8 @@ export async function createEngine(options: EngineOptions): Promise<RenderingPor
         },
         onViewChange(listener): () => void {
           const handler = (): void => {
+            // Making the camera fit a new size passes through views that are not the person's to see.
+            if (resizing) return;
             listener(getView());
           };
           element.addEventListener(Enums.Events.VOI_MODIFIED, handler);
@@ -640,6 +649,8 @@ export async function createEngine(options: EngineOptions): Promise<RenderingPor
         },
         onViewChange(listener): () => void {
           const handler = (): void => {
+            // Making the camera fit a new size passes through views that are not the person's to see.
+            if (resizing) return;
             listener(getView());
           };
           element.addEventListener(Enums.Events.VOI_MODIFIED, handler);
@@ -721,6 +732,25 @@ export async function createEngine(options: EngineOptions): Promise<RenderingPor
       drawn.then(done, done);
       return drawn;
     },
+    resize(): void {
+      if (destroyed) return;
+      resizing = true;
+      try {
+        resizeViewports(renderingEngine);
+      } finally {
+        resizing = false;
+      }
+    },
+    isFrameLoaded,
+    onFrameCache(listener): () => void {
+      if (destroyed) return () => undefined;
+      const stop = watchFrameCache(listener);
+      frameWatchers.add(stop);
+      return () => {
+        frameWatchers.delete(stop);
+        stop();
+      };
+    },
     renderStack(element, stack, renderOptions = {}): Promise<StackPort> {
       const render = setUpStack(element, stack, renderOptions);
       pending.add(render);
@@ -793,6 +823,8 @@ export async function createEngine(options: EngineOptions): Promise<RenderingPor
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
+      for (const stop of frameWatchers) stop();
+      frameWatchers.clear();
       signalDestroyed();
       Promise.allSettled([...pending]).then(
         () => {
