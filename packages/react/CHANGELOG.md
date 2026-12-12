@@ -1,5 +1,15 @@
 # @01x/dicom-viewer-react
 
+## 1.5.0
+
+### Patch Changes
+
+- Updated dependencies [b5d600c]
+- Updated dependencies [2599680]
+- Updated dependencies [8e3ef57]
+  - @01x/dicom-viewer-core@1.5.0
+  - @01x/dicom-viewer-elements@1.5.0
+
 ## 1.4.0
 
 ### Patch Changes
