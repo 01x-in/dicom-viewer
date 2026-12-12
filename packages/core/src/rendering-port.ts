@@ -6,6 +6,7 @@ import type { PixelSlice } from './measurements/stats';
 import type { SegmentationDisplay } from './segmentations/display';
 import type { SegmentationHeader } from './segmentations/header';
 import type { SegmentIndexResult } from './segmentations/segment-index';
+import type { FrameCacheChange } from './series-progress';
 import type { Unsubscribe } from './state/events';
 import type { WindowLevel } from './state/viewer-state';
 import type { PrimaryTool } from './tools';
@@ -189,5 +190,13 @@ export interface RenderingPort {
    * port with no viewports.
    */
   resize(): void;
+  /** Whether the image of one frame is in the image cache now: loaded, and not given back yet. */
+  isFrameLoaded(imageId: string): boolean;
+  /**
+   * Called when the image of a frame enters the image cache or leaves it, whoever asked for it (a
+   * stack, a volume, or a measurement reading its pixels). It only reports: nothing is loaded for
+   * it. The engine stops listening on `destroy()`.
+   */
+  onFrameCache(listener: (change: FrameCacheChange) => void): Unsubscribe;
   destroy(): void;
 }

@@ -24,6 +24,7 @@ import type { SegmentationDisplay } from '../segmentations/display';
 import type { SegmentationHeader } from '../segmentations/header';
 import type { SegmentIndexEntry, SegmentIndexResult } from '../segmentations/segment-index';
 import type { PrimaryTool } from '../tools';
+import type { FrameCacheChange } from '../series-progress';
 
 export const STUDY = '1.2.3';
 export const CT = '1.2.3.1';
@@ -491,6 +492,14 @@ export interface FakePort extends RenderingPort {
   readonly volumeCalls: string[];
   /** How many times the viewer asked the engine to redraw at the size of the viewports' elements. */
   resizeCalls: number;
+  /** The image ids of every stack `renderStack` or `renderVolume` was asked to draw, in order. */
+  readonly renderedStacks: (readonly string[])[];
+  /** Puts a frame in the fake image cache, as the engine does when a frame has loaded, and says so to the listeners. */
+  cacheFrame(imageId: string): void;
+  /** Takes a frame out of the fake image cache, and says so to the listeners. */
+  evictFrame(imageId: string): void;
+  /** How many listeners the viewer has on the fake image cache now. */
+  frameListeners(): number;
   /** Makes `renderVolume` throw `VolumeUnsupportedError`, as an engine without WebGL would. */
   volumeUnsupported: boolean;
   /** Holds every `renderStack` until `release()`, to test what happens while one is in flight. */
@@ -521,6 +530,8 @@ export interface FakePort extends RenderingPort {
   holdSegmentationLoads(): { release(): void };
   /** Every thumbnail asked for, as `imageId@size`. */
   readonly thumbnailCalls: string[];
+  /** Makes the next `renderStack` or `renderVolume` reject with this error. */
+  failNextRender(error: Error): void;
   /** Makes the next `renderThumbnail` fail. */
   failNextThumbnail(): void;
   /** Holds every `renderThumbnail` until `release()`. Reports how many are in flight at most at once. */
@@ -540,16 +551,30 @@ export function fakePort(): FakePort {
   let segmentationGate: Promise<void> | undefined;
   const volumeCalls: string[] = [];
   const thumbnailCalls: string[] = [];
+  let renderFailure: Error | undefined;
   let thumbnailFailure = false;
   let thumbnailGate: Promise<void> | undefined;
   let thumbnailsInFlight = 0;
   let thumbnailPeak = 0;
   let gate: Promise<void> | undefined;
+  const cachedFrames = new Set<string>();
+  const renderedStacks: (readonly string[])[] = [];
+  const frameListeners = new Set<(change: FrameCacheChange) => void>();
 
   const fakeFault = (handle: SegmentationHandle): 'refuse' | 'throw' | undefined => {
     const found = segmentationHandles.find((candidate) => candidate === handle);
     return found === undefined ? undefined : port.segmentationDrawFaults.get(found.id);
   };
+
+  /** Throws the failure `failNextRender` set up, once. */
+  function takeRenderFailure(): void {
+    if (renderFailure === undefined) return;
+    const failure = renderFailure;
+    renderFailure = undefined;
+    throw failure;
+  }
+
+  const renderFailurePending = (): boolean => renderFailure !== undefined;
 
   async function renderFake(
     element: HTMLElement,
@@ -557,6 +582,8 @@ export function fakePort(): FakePort {
     options: RenderStackOptions,
     orientation: MprOrientation | undefined,
   ): Promise<FakeStackPort> {
+    renderedStacks.push(stack.imageIds);
+    takeRenderFailure();
     log.push(`${orientation ?? 'render'} ${stack.imageIds[0] ?? '?'}`);
     await gate;
     const listeners = new Set<(index: number) => void>();
@@ -773,6 +800,9 @@ export function fakePort(): FakePort {
       };
     },
     thumbnailCalls,
+    failNextRender(error): void {
+      renderFailure = error;
+    },
     failNextThumbnail(): void {
       thumbnailFailure = true;
     },
@@ -806,7 +836,8 @@ export function fakePort(): FakePort {
     },
     async renderVolume(element, stack, options: RenderVolumeOptions): Promise<StackPort> {
       volumeCalls.push(`${options.orientation} ${stack.imageIds[0] ?? '?'}`);
-      if (port.volumeUnsupported) {
+      // An injected failure comes first: `renderFake` throws it, after it has logged the attempt.
+      if (port.volumeUnsupported && !renderFailurePending()) {
         throw new VolumeUnsupportedError('The fake engine cannot draw a volume.');
       }
       return renderFake(element, stack, options, options.orientation);
@@ -887,8 +918,26 @@ export function fakePort(): FakePort {
       port.resizeCalls += 1;
       log.push('resize');
     },
+    renderedStacks,
+    isFrameLoaded: (imageId) => cachedFrames.has(imageId),
+    onFrameCache(listener) {
+      frameListeners.add(listener);
+      return () => {
+        frameListeners.delete(listener);
+      };
+    },
+    cacheFrame(imageId): void {
+      cachedFrames.add(imageId);
+      for (const listener of [...frameListeners]) listener({ imageId, loaded: true });
+    },
+    evictFrame(imageId): void {
+      cachedFrames.delete(imageId);
+      for (const listener of [...frameListeners]) listener({ imageId, loaded: false });
+    },
+    frameListeners: () => frameListeners.size,
     destroy(): void {
       port.destroyed = true;
+      frameListeners.clear();
     },
   };
   return port;

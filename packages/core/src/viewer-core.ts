@@ -66,6 +66,12 @@ import {
 } from './overlay';
 import { assertCineFps, type CineApi, type CineController, cineRateOf, createCine } from './cine';
 import { clampZoom, desiredView, sameWindow, sameZoom, viewChanges } from './view';
+import {
+  createSeriesProgress,
+  type ProgressApi,
+  type SeriesProgress,
+  type Tracking,
+} from './series-progress';
 import { createThumbnails, type ThumbnailsApi } from './thumbnails';
 import { createUiRegistry, type PanelDefinition, type UiApi } from './ui';
 import { createResizeWatcher } from './viewport-resize';
@@ -84,6 +90,11 @@ import {
 
 export interface ViewerEvents extends MeasurementEvents, SegmentationEvents {
   'study:loaded': { readonly study: StudyData };
+  /**
+   * The number of frames loaded for a series, or its total, changed. Said at most once per turn of
+   * the event loop for a series, however many frames arrived in it.
+   */
+  'series:progress': SeriesProgress;
   'viewport:image': {
     readonly viewportId: string;
     readonly imageIndex: number;
@@ -315,6 +326,8 @@ export interface Viewer {
   readonly tools: ToolsApi;
   /** Small pictures of the series of the current study. */
   readonly thumbnails: ThumbnailsApi;
+  /** How many frames of each series that was shown are loaded. */
+  readonly progress: ProgressApi;
   /** Side panels for the styled shell, and for a host that draws its own. */
   readonly ui: UiApi;
   /** What people measure: length, bidirectional, ellipse, rectangle, probe, and angle. */
@@ -622,6 +635,9 @@ export function createViewerCore(
       assertAlive();
       return picture;
     },
+  });
+  const progress = createSeriesProgress((change) => {
+    events.emit('series:progress', change);
   });
   const runtimes = new Map<string, Runtime>();
   let activeViewport = 'vp-0';
@@ -1044,6 +1060,7 @@ export function createViewerCore(
     }
 
     teardown(runtime);
+    let tracking: Tracking | undefined;
     try {
       const series = await getSeries(studyInstanceUID, seriesInstanceUID);
       assertAlive();
@@ -1056,10 +1073,15 @@ export function createViewerCore(
         );
       }
       const port = await portPromise;
+      // Before the first frame is asked for, so the count starts from zero and goes up. Taken back
+      // when nothing is drawn, so a series that never showed is not counted.
+      // Held back, so a render that fails leaves nothing in the events.
+      tracking = progress.track(port, seriesInstanceUID, stack.imageIds, { hold: true });
       const drawn = await drawPlane(port, element, stack, seriesInstanceUID, desired);
       const { port: stackPort, mpr, volumeKey } = drawn;
       if (destroyed || runtime.element !== element) {
         // Detached or destroyed while the render was in flight.
+        tracking.undo();
         stackPort.destroy();
         releaseVolume(volumeKey);
         return;
@@ -1121,7 +1143,10 @@ export function createViewerCore(
       // The state describes what is on screen: the stack and the slice that are showing now.
       reportImage(runtime, next, stackPort.getImageIndex(), origin, { stackIndex: stack.index });
       applyView(runtime, viewportState(id) ?? desired, origin);
+      tracking.keep();
     } catch (error) {
+      // Nothing is on screen: the series is not counted for this viewport.
+      tracking?.undo();
       // A viewport that failed shows nothing, and the state must not claim otherwise.
       teardown(runtime);
       if (!destroyed) {
@@ -1589,6 +1614,7 @@ export function createViewerCore(
         segmentations.studyChanged();
         seriesCache.clear();
         thumbnails.clear();
+        progress.clear();
         store.update((state) => ({ studyInstanceUID, viewports: emptyViewports(state) }), 'api');
       }
       study = loaded;
@@ -1800,6 +1826,7 @@ export function createViewerCore(
         segmentations.studyChanged();
         seriesCache.clear();
         thumbnails.clear();
+        progress.clear();
       }
       // A patch that changes nothing announces nothing: a page that echoes the state it was given must not set off a round of changes.
       if (studyChanged || !sameViewState(current, candidate.state)) {
@@ -2075,6 +2102,7 @@ export function createViewerCore(
     viewports,
     tools,
     thumbnails: thumbnails.api,
+    progress: progress.api,
     measurements: measurements.api,
     segmentations: segmentations.api,
     config: configApi,
@@ -2113,6 +2141,7 @@ export function createViewerCore(
       // Whoever shows the panels is told they are gone, before the listeners are dropped.
       events.emit('ui:panels', { panels: [] });
       thumbnails.dispose();
+      progress.dispose();
       events.clear();
       // If the engine never started there is nothing to destroy; the failure reached `ready`.
       portPromise.then((port) => {

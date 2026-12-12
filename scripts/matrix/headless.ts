@@ -25,6 +25,7 @@ import {
   scenarioResizeLayout,
   scenarioResizeMpr,
 } from './resize.ts';
+import { scenarioProgress } from './progress.ts';
 import {
   scenarioMultiFrame,
   scenarioMultiFrameLifecycle,
@@ -1361,6 +1362,7 @@ export async function smokeHeadless(
     ['structured report', scenarioReport],
     ['mpr', scenarioMpr],
     ['mpr fallback', scenarioMprFallback],
+    ['frame progress', scenarioProgress],
     ['resize', scenarioResize],
     ['resize hidden', scenarioResizeHidden],
     ['resize layout', scenarioResizeLayout],
